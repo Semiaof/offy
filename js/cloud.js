@@ -249,6 +249,15 @@ const Cloud = {
     });
     if (Object.keys(pm).length) out.course.prog = pm;
 
+    // 2d. Merge HSK 3.0 Syllabus Book checklists `hskspec`
+    const ha = (a.hskspec && typeof a.hskspec === 'object') ? a.hskspec : {};
+    const hb = (b.hskspec && typeof b.hskspec === 'object') ? b.hskspec : {};
+    out.hskspec = Object.assign(clone(hb), clone(ha));
+    ['tk', 'wr'].forEach(col => {
+      const m = Object.assign({}, hb[col] || {}, ha[col] || {});
+      if (Object.keys(m).length) out.hskspec[col] = m;
+    });
+
     // 3. Merge review queue
     out.review = Array.from(new Set([...(a.review || []), ...(b.review || [])]));
 

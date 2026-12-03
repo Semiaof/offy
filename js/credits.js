@@ -20,6 +20,7 @@ const Credits = (() => {
   // [name, what it gives the app, licence, link, reliability, where]
   const USED = [
     ['มาตรฐาน HSK 3.0 · GF 0025-2021', 'รายการคำ อักษร และระดับ HSK 1–9 (国际中文教育中文水平等级标准)', 'เอกสารราชการจีน', 'https://www.chinesetest.cn/', 'o', ['ทั้งแอป']],
+    ['新版HSK考试大纲 (2025-11 / 2026-07)', 'ข้อกำหนดการสอบ HSK 3.0 ฉบับทางการ: ภารกิจ (任务), หัวข้อ (话题), อักษรเขียนมือ (书写字), คำศัพท์ และไวยากรณ์ (中外语言交流合作中心)', 'เอกสารราชการจีน', 'https://www.chinesetest.cn/', 'o', ['หนังสือ', 'คลังคำ']],
     ['Unihan (Unicode)', 'ความหมายภาษาอังกฤษของอักษร หมวดนำคังซี', 'Unicode License', 'https://www.unicode.org/charts/unihan.html', 'h', ['อักษร']],
     ['Unicode CJK Radicals · GF 0011-2009', 'หมวดนำ 214 และรูปแปรของแต่ละหมวด', 'Unicode License · เอกสารราชการจีน', 'https://www.unicode.org/Public/UCD/latest/ucd/CJKRadicals.txt', 'o', ['อักษร', 'หนังสือ']],
     ['GF 0012-2009 部首归部', 'หมวดนำของอักษร HSK ทั้ง 3,088 ตัวตามมาตรฐานจีน', 'เอกสารราชการจีน', 'https://archive.org/', 'o', ['อักษร']],

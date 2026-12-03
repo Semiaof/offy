@@ -28,13 +28,13 @@
   const isLocalHost = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|::1|192\.168\.|10\.|100\.)/.test(location.hostname);
   if (!isLocalHost) return;
 
-  /* Register VOL. 14 on Library Shelf & BOOK_META */
+  /* Register VOL. 15 on Library Shelf & BOOK_META */
   if (typeof SHELF !== 'undefined' && !SHELF.some(b => b.id === ID)) {
-    SHELF.push({ id: ID, tag: 'Course 3.0', hz: '新HSK教程', th: 'หนังสือเรียน HSK 3.0', vol: '14', c: 'orange' });
+    SHELF.push({ id: ID, tag: 'Course 3.0', hz: '新HSK教程', th: 'หนังสือเรียน HSK 3.0', vol: '15', c: 'orange' });
   }
   if (typeof BOOK_META !== 'undefined') {
     BOOK_META[ID] = {
-      vol: 'VOL. 14 · Course 3.0',
+      vol: 'VOL. 15 · Course 3.0',
       title: '新HSK教程 หนังสือเรียน HSK 3.0',
       toc: 0,
       pages: () => ['<div class="cb" id="cbRoot"></div>'],

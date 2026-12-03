@@ -160,7 +160,7 @@ const DEFAULT_SETTINGS = { theme: null, showPinyin: true, showTh: true, showEn: 
   colors: { accent: '', felt: '', paper: '', ink: '', pinyin: '' } };   // '' = built-in colour
 const Store = {
   KEY: 'offy.v6', d: null, migrated: '',
-  defaults() { return { v: 4, created: Date.now(), settings: clone(DEFAULT_SETTINGS), sessions: [], ws: {}, stages: {}, gram: {}, course: {}, review: [], customWords: [], legacy: { days: {} }, last: null, customCfg: null, xp: null, seals: {}, quests: null }; },
+  defaults() { return { v: 4, created: Date.now(), settings: clone(DEFAULT_SETTINGS), sessions: [], ws: {}, stages: {}, gram: {}, course: {}, hskspec: {}, review: [], customWords: [], legacy: { days: {} }, last: null, customCfg: null, xp: null, seals: {}, quests: null }; },
   read(k) { try { const d = JSON.parse(localStorage.getItem(k) || 'null'); return d && typeof d === 'object' ? d : null; } catch (e) { return null; } },
   /** make any saved / imported object safe to use (also upgrades v1 data) */
   normalize(d) {
@@ -170,7 +170,7 @@ const Store = {
     if (old.afterOk === undefined && old.autoNext === false) d.settings.afterOk = 'manual';      // v2/v3 had a single on/off switch
     ['scale', 'front', 'colors'].forEach(k => { d.settings[k] = Object.assign({ ...DEFAULT_SETTINGS[k] }, d.settings[k] && typeof d.settings[k] === 'object' ? d.settings[k] : {}); });
     ['sessions', 'review', 'customWords'].forEach(k => { if (!Array.isArray(d[k])) d[k] = []; });
-    ['ws', 'stages', 'gram', 'course'].forEach(k => { if (!d[k] || typeof d[k] !== 'object') d[k] = {}; });
+    ['ws', 'stages', 'gram', 'course', 'hskspec'].forEach(k => { if (!d[k] || typeof d[k] !== 'object') d[k] = {}; });
     if (!d.legacy || typeof d.legacy !== 'object') d.legacy = { days: {} };
     if (!d.legacy.days) d.legacy.days = {};
     return d;
