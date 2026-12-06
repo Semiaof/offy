@@ -139,6 +139,8 @@ function fold5(s) { return String(s || '').toLowerCase().normalize('NFD').replac
       rawById.set(w.id, w);
     } else {
       w.th = th; w.en = en;
+      if (f.zh) w.zh = f.zh;                 // the old list's 黑茶 hēichá keeps its id but shows as HSK 3.0's 红茶 hóngchá
+      if (f.py) w.py = f.py;
       if (pos) w.pos = pos;
     }
     w._f5 = true;
