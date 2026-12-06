@@ -163,6 +163,7 @@ const OffyDigi = (() => {
     pFilter: null,
     tx: 0, ty: 0, k: 1, fitted: false
   };
+  let lastRadial = null;
   let D = null, host = null, rad = null, formsOf = null, radOfGlyph = null, tree = null;
   let cur = new Map(), anim = 0, lay = null, skyLay = null, wLay = null, wSkyLay = null, pLay = null, pSkyLay = null;
 
@@ -303,11 +304,13 @@ const OffyDigi = (() => {
     return false;
   }
 
+  const baseSets = new WeakMap();   // formsOf() sets are cached, so their base() sets can be too
+  const baseSet = forms => { let s = baseSets.get(forms); if (!s) baseSets.set(forms, s = new Set([...forms].map(base))); return s; };
   function stageOf(c, p) {
     if (!p) return 'ROOKIE';
     if (isStackedChild(c, p)) return 'STACK';
     if (BONUS[c]) return null;
-    const x = D.c[c] || [], parts = x[4] || [], six = x[6] || '', forms = formsOf(p), fb = new Set([...forms].map(base));
+    const x = D.c[c] || [], parts = x[4] || [], six = x[6] || '', forms = formsOf(p), fb = baseSet(forms);
     if (x[12] && fb.has(x[12])) return 'ARMOR';
     if (x[11] && fb.has(x[11])) return 'CHAMPION';
     if (six.startsWith('会意')) return 'ULTIMATE';
@@ -324,12 +327,28 @@ const OffyDigi = (() => {
     return rest.length ? rest : parts.slice(1);
   };
 
-  function rawKidsOf(p, except) {
-    const fs = formsOf(p), out = [];
+  // component → characters that use it, built once per data set. Opening a family used to scan every character
+  // once per child (≈180 full scans for 水, 170–250 ms of frozen screen on each tap); now only real candidates are checked
+  let partIdx = null, partIdxOf = null, charOrder = null, sndIdx = null;
+  function partsIndex() {
+    if (partIdx && partIdxOf === D) return partIdx;
+    partIdx = new Map(); charOrder = new Map(); sndIdx = new Map(); partIdxOf = D;
+    let i = 0;
     for (const c of Object.keys(D.c)) {
+      charOrder.set(c, i++);
+      const s = D.c[c][12];
+      if (s) { let a = sndIdx.get(s); if (!a) sndIdx.set(s, a = []); a.push(c); }
+      for (const q of new Set(D.c[c][4] || [])) { let a = partIdx.get(q); if (!a) partIdx.set(q, a = []); a.push(c); }
+    }
+    return partIdx;
+  }
+  function rawKidsOf(p, except) {
+    const fs = formsOf(p), out = [], idx = partsIndex(), seen = new Set(), cand = [];
+    for (const q of fs) for (const c of idx.get(q) || []) if (!seen.has(c)) { seen.add(c); cand.push(c); }
+    cand.sort((a, b) => charOrder.get(a) - charOrder.get(b));   // same order as the old full scan
+    for (const c of cand) {
       if (c === p || except.has(c) || !lvOk(D.c[c][1])) continue;
-      const ps = D.c[c][4] || [];
-      if (ps.some(q => fs.has(q)) && stageOf(c, p)) out.push(c);
+      if (stageOf(c, p)) out.push(c);
     }
     for (const [bc, info] of Object.entries(BONUS)) {
       if (bc === p || except.has(bc)) continue;
@@ -372,13 +391,15 @@ const OffyDigi = (() => {
   const viewAspect = () => { const v = host && host.querySelector('.dg-view'); return v && v.clientWidth && v.clientHeight ? v.clientWidth / v.clientHeight : 1; };
   const hash01 = s => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000; };
 
-  function relaxOverlap(nodes, pinFirst, minW = 104, minH = 114, minW0 = 126, minH0 = 132, passes = 24) {
+  function relaxOverlap(nodes, pinFirst, minW = 104, minH = 114, minW0 = 126, minH0 = 132, passes = 24, fixed = null) {
     for (let pass = 0; pass < passes; pass++) {
       let moved = false;
       for (let i = 0; i < nodes.length; i++) {
         const a = nodes[i];
         for (let j = i + 1; j < nodes.length; j++) {
           const b = nodes[j];
+          const fa = (pinFirst && i === 0) || (fixed && fixed.has(a.key)), fb = fixed && fixed.has(b.key);
+          if (fa && fb) continue;
           const isPin = pinFirst && i === 0;
           const rw = isPin ? minW0 : minW, rh = isPin ? minH0 : minH;
           const dx = b.x - a.x, dy = b.y - a.y;
@@ -386,14 +407,13 @@ const OffyDigi = (() => {
           if (ox > 0 && oy > 0) {
             moved = true;
             const sgnX = dx >= 0 ? 1 : -1, sgnY = dy >= 0 ? 1 : -1;
+            const ka = fa ? 0 : fb ? 2 : 1, kb = fb ? 0 : fa ? 2 : 1;
             if (ox < oy) {
               const push = ox * 0.52 + 0.6;
-              if (isPin) b.x += sgnX * push * 2;
-              else { a.x -= sgnX * push; b.x += sgnX * push; }
+              a.x -= sgnX * push * ka; b.x += sgnX * push * kb;
             } else {
               const push = oy * 0.52 + 0.6;
-              if (isPin) b.y += sgnY * push * 2;
-              else { a.y -= sgnY * push; b.y += sgnY * push; }
+              a.y -= sgnY * push * ka; b.y += sgnY * push * kb;
             }
           }
         }
@@ -459,7 +479,7 @@ const OffyDigi = (() => {
     return items;
   }
 
-  function layoutNebulae(zoneList, byZoneMap, gap = 64) {
+  function layoutNebulae(zoneList, byZoneMap, gap = 64, keep = null) {
     const asp = Math.max(.68, Math.min(1.8, viewAspect()));
     const portrait = asp < 0.92;
     const GOLDEN = 2.39996323;
@@ -519,14 +539,16 @@ const OffyDigi = (() => {
       }
     }
 
-    const nodes = [], links = [], labels = [], zoneBoxes = {};
+    const nodes = [], links = [], labels = [], zoneBoxes = {}, allNodes = [];
     for (const z of zoneList) {
       const cl = zoneClusters.get(z.id);
       if (!cl || !cl.nodes.length) continue;
       const [ox, oy] = offsets[z.id];
+      cl.nodes.forEach(n => { n.x += ox; n.y += oy; allNodes.push(n); });
+      if (keep) cl.nodes = cl.nodes.filter(keep);
+      if (!cl.nodes.length) continue;
       let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
       cl.nodes.forEach(n => {
-        n.x += ox; n.y += oy;
         nodes.push(n);
         minX = Math.min(minX, n.x - 58); maxX = Math.max(maxX, n.x + 58);
         minY = Math.min(minY, n.y - 68); maxY = Math.max(maxY, n.y + 62);
@@ -549,9 +571,11 @@ const OffyDigi = (() => {
     }
 
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    allNodes.forEach(n => { minX = Math.min(minX, n.x - 62); maxX = Math.max(maxX, n.x + 62); minY = Math.min(minY, n.y - 74); maxY = Math.max(maxY, n.y + 64); });
+    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    minX = minY = Infinity; maxX = maxY = -Infinity;
     nodes.forEach(n => { minX = Math.min(minX, n.x - 62); maxX = Math.max(maxX, n.x + 62); minY = Math.min(minY, n.y - 74); maxY = Math.max(maxY, n.y + 64); });
     labels.forEach(l => { minY = Math.min(minY, l.y - 28); });
-    const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
     nodes.forEach(n => { n.x -= cx; n.y -= cy; });
     labels.forEach(l => { l.x -= cx; l.y -= cy; });
     Object.values(zoneBoxes).forEach(b => { b.minX -= cx; b.maxX -= cx; b.minY -= cy; b.maxY -= cy; });
@@ -560,13 +584,15 @@ const OffyDigi = (() => {
 
   function layoutSky() {
     const allItems = buildSkyCatalog();
-    const list = st.skyAll ? allItems : allItems.filter(it => it.major);
     const byZone = new Map(ZONES.map(z => [z.id, []]));
-    list.forEach(it => {
+    // only the shown stars are laid out, so the main-radical sky stays compact and readable;
+    // switching to all radicals morphs the kept stars to their new places (drawSky) instead of jumping
+    allItems.forEach(it => {
+      if (!st.skyAll && !it.major) return;
       const tier = it.cnt >= 70 ? 0 : it.cnt >= 25 ? 1 : 2;
       (byZone.get(it.zone) || byZone.get('form')).push({ ...it, tier });
     });
-    byZone.forEach(arr => arr.sort((a, b) => (b.preview ? 1 : 0) - (a.preview ? 1 : 0) || b.cnt - a.cnt));
+    byZone.forEach(arr => arr.sort((a, b) => (b.major ? 1 : 0) - (a.major ? 1 : 0) || (b.preview ? 1 : 0) - (a.preview ? 1 : 0) || b.cnt - a.cnt));
     const res = layoutNebulae(ZONES, byZone, 64);
     return { ...res, totalActive: allItems.length, shown: res.nodes.length };
   }
@@ -648,120 +674,158 @@ const OffyDigi = (() => {
       return { ...b, kids: gk.map(k => ({ c: k, stage: stageOf(k, b.c) || 'CHAMPION' })) };
     });
 
-    const nSpines = stackChains.length;
-    stackChains.forEach((spine, si) => {
-      const xBase = nSpines > 1 ? (si - (nSpines - 1) / 2) * 168 : 0;
-      let prevKey = f;
-      spine.forEach((step, idx) => {
-        const x = xBase + (idx > 0 ? (si === 0 && nSpines > 1 ? -16 : si > 0 ? 16 : 0) : 0);
-        const y = -(158 + idx * 146);
-        nodes.push({ key: step.c, c: step.c, x, y, ring: idx === 0 ? 1 : 2, kind: 'stack', stage: 'STACK' });
-        links.push({ from: prevKey, to: step.c, stage: 'STACK', kind: 'stack' });
-
-        step.sideKids.forEach((child, ci) => {
-          const dir = ci % 2 === 0 ? 1 : -1;
-          const rank = Math.floor(ci / 2);
-          const sx = x + dir * (138 + rank * 78);
-          const sy = y - 24 + (rank % 2 === 0 ? -36 : 44) - idx * 8;
-          nodes.push({ key: child.c, c: child.c, x: sx, y: sy, ring: 2, kind: 'branch-leaf', stage: child.stage });
-          links.push({ from: step.c, to: child.c, stage: child.stage, kind: 'branch' });
-        });
-        prevKey = step.c;
+    /* ---- lineage slices (2026-12-06): every first-generation character owns a slice of the circle and
+       everything that grows from it stays inside that slice, one generation further out per step, so no line
+       crosses another. Characters that grow no further are packed in rows per slice, easy (low HSK) nearest
+       the root; in a small family the first row keeps its spoke, otherwise spokes show on hover only. With radical forms
+       (人字头 / 单人旁 …) the slices are grouped form by form. ---- */
+    const SP = 108, ROW = 128, GAP = 0.035;
+    const tw = (c, stage, kind, link, kids = []) => ({ c, stage, kind, link, kids });
+    const groups = [];
+    stackChains.forEach(spine => {
+      const mk = i => {
+        const step = spine[i]; if (!step) return null;
+        const kids = step.sideKids.map(k => tw(k.c, k.stage, 'branch-leaf', 'branch'));
+        const nx = mk(i + 1); if (nx) kids.splice(Math.floor(kids.length / 2), 0, nx);   // the spine runs down the middle
+        return tw(step.c, 'STACK', 'stack', 'stack', kids);
+      };
+      const t = mk(0); if (t) groups.push({ type: 'tree', t, top: true });
+    });
+    const brT = branchTrees.map(b => tw(b.c, b.stage, 'branch', 'branch', b.kids.map(g => tw(g.c, g.stage, 'branch-leaf', 'branch'))));
+    const byForm = !st.charForm && formBuckets.length > 1;
+    if (byForm) {
+      const bIdx = c => { const i = formBuckets.findIndex(b => b.chars.includes(c)); return i < 0 ? formBuckets.length : i; };
+      for (let i = 0; i <= formBuckets.length; i++) {
+        brT.filter(t => bIdx(t.c) === i).forEach(t => groups.push({ type: 'tree', t }));
+        const lv = pickedLeaves.filter(l => bIdx(l.c) === i);
+        if (lv.length) groups.push({ type: 'leaf', list: lv });
+      }
+    } else {
+      const half = Math.ceil(brT.length / 2);
+      brT.slice(0, half).forEach(t => groups.push({ type: 'tree', t }));
+      if (pickedLeaves.length) groups.push({ type: 'leaf', list: pickedLeaves });
+      brT.slice(half).forEach(t => groups.push({ type: 'tree', t }));
+    }
+    const levelsOf = t => { const L = []; const walk = (n, d) => { (L[d] = L[d] || []).push(n); n.kids.forEach(k => walk(k, d + 1)); }; walk(t, 0); return L; };
+    let alt = 0;
+    groups.forEach(g => { if (g.type === 'tree') { g.L = levelsOf(g.t); g.alt = alt++ % 2; } else g.rows = Math.min(10, Math.max(1, Math.ceil(g.list.length / 8))); });
+    // rows of one slice: [{ r, list }] — a tree keeps each generation in at most two rows
+    const rowsOf = (g, s, R1) => {
+      const out = [];
+      if (g.type === 'leaf') {
+        let i = 0, j = 0;
+        while (i < g.list.length) { const r = R1 + j * ROW, cap = Math.max(1, Math.floor(s * r / SP)), n = Math.min(cap, g.list.length - i); out.push({ r, list: g.list.slice(i, i + n), d: 0, j }); i += n; j++; }
+        return out;
+      }
+      // neighbouring first-generation stars stand at two radii (staggered), so they can sit closer side by side
+      let r = R1 + (g.alt ? ROW * .55 : 0);
+      g.L.forEach((lev, d) => {
+        if (d === 1) r = R1 + ROW * .55 + ROW * 1.15; else if (d) r += ROW;
+        // a generation spread over several rows: the stars that grow further take the outermost row,
+        // so their own lines run outwards and never cut through a sibling's line
+        if (lev.length > Math.max(1, Math.floor(s * r / SP))) lev = [...lev.filter(n => !n.kids.length), ...lev.filter(n => n.kids.length)];
+        let i = 0, first = true;
+        while (i < lev.length) { if (!first) r += ROW; const cap = Math.max(1, Math.floor(s * r / SP)), n = Math.min(cap, lev.length - i); out.push({ r, list: lev.slice(i, i + n), d }); i += n; first = false; }
+      });
+      return out;
+    };
+    const fits = (g, s, R1) => {
+      const rows = rowsOf(g, s, R1);
+      if (g.type === 'leaf') return rows.length <= g.rows;
+      const perD = new Map(); rows.forEach(w => perD.set(w.d, (perD.get(w.d) || 0) + 1));
+      return [...perD.values()].every(v => v <= 3);
+    };
+    const need = (g, R1) => {
+      let lo = (g.type === 'tree' ? SP * .9 : SP) / R1, hi = 6.3;
+      if (fits(g, lo, R1)) return lo;
+      for (let q = 0; q < 18; q++) { const mid = (lo + hi) / 2; if (fits(g, mid, R1)) hi = mid; else lo = mid; }
+      return hi;
+    };
+    const partArc = parts.length ? 0.85 : 0;
+    const avail = Math.PI * 2 - partArc - GAP * Math.max(1, groups.length);
+    const sum = R => groups.reduce((t, g) => t + need(g, R), 0);
+    // smallest first-generation radius at which every slice fits around the circle
+    const solveR1 = () => { if (sum(190) <= avail) return 190; let lo = 190, hi = 400; while (sum(hi) > avail && hi < 6000) { lo = hi; hi *= 1.6; } for (let q = 0; q < 16; q++) { const m = (lo + hi) / 2; if (sum(m) <= avail) hi = m; else lo = m; } return Math.ceil(hi); };
+    const outer = R => groups.reduce((m, g, i) => Math.max(m, ...rowsOf(g, need(g, R), R).map(w => w.r)), R);
+    // big families: try a few depths for the packed satellites and keep the one with the smallest whole circle
+    const leafGroups = groups.filter(g => g.type === 'leaf');
+    let R1 = solveR1();
+    if (leafGroups.some(g => g.list.length > 16)) {
+      const base = leafGroups.map(g => g.rows); let best = { R1, o: outer(R1), f: 1 };
+      [.4, .6, .8, 1.25, 1.6].forEach(f => {
+        leafGroups.forEach((g, i) => { g.rows = Math.max(1, Math.min(12, Math.round(base[i] * f))); });
+        const r = solveR1(), o = outer(r); if (o < best.o) best = { R1: r, o, f };
+      });
+      leafGroups.forEach((g, i) => { g.rows = Math.max(1, Math.min(12, Math.round(base[i] * best.f))); });
+      R1 = best.R1;
+    }
+    const spans = groups.map(g => need(g, R1));
+    const extra = groups.length ? Math.max(0, avail - spans.reduce((a, b) => a + b, 0)) / groups.length : 0;
+    // stacks (the straight copies) stand at the top; the other slices follow clockwise; the root's own parts sit last, upper left
+    const topSpan = groups.reduce((t, g, i) => t + (g.top ? spans[i] + extra + GAP : 0), 0);
+    let a = -Math.PI / 2 - (topSpan ? topSpan / 2 : (spans[0] || 0) * .5);
+    const a0 = a;
+    // ---- a real sky is not a grid: the slices keep the lineage (no crossing lines), but inside them the stars are
+    // loosened — a gentle swirl outwards, each star nudged off its slot, satellites scattered like a star cluster
+    const seed = [...String(f)].reduce((h, ch) => Math.imul(h ^ ch.codePointAt(0), 16777619), 2166136261) >>> 0;
+    let rs = seed || 1;
+    const rnd = () => { rs = (rs + 0x6D2B79F5) | 0; let t = Math.imul(rs ^ (rs >>> 15), 1 | rs); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const SWIRL = 0.00022;                                            // radians per unit of distance from the first ring
+    const sw = r => (r - R1) * SWIRL;
+    const BW = 100, BH = 116;                                         // a box with its pinyin + meaning
+    const clash = (x, y, list) => list.some(n => Math.abs(n.x - x) < (n.ring === 0 ? 128 : BW) && Math.abs(n.y - y) < (n.ring === 0 ? 136 : BH));
+    const starts = []; { let q = a; groups.forEach((g, gi) => { starts.push(q); q += spans[gi] + extra + GAP; }); }
+    // 1. lineage trees: each star keeps its slot order, nudged inside the room its neighbours leave (no swirl here:
+    //    a slice is a convex wedge, so straight lines inside it can never meet another slice's lines)
+    groups.forEach((g, gi) => {
+      if (g.type !== 'tree') return;
+      const span = spans[gi] + extra, s0 = starts[gi];
+      rowsOf(g, span, R1).forEach(w => w.list.forEach((it, j) => {
+        const slot = span / w.list.length, free = Math.max(0, slot * w.r - BW - 6) / w.r;
+        const r = w.r + (hash01(it.c + 'r') - .5) * ROW * .3;
+        const ang = s0 + slot * (j + .5) + (hash01(it.c) - .5) * free;
+        nodes.push({ key: it.c, c: it.c, x: Math.cos(ang) * r, y: Math.sin(ang) * r, ring: w.d ? 2 : 1, kind: it.kind, stage: it.stage });
+        if (!w.d) links.push({ from: f, to: it.c, stage: it.stage, kind: it.link });
+        it.kids.forEach(k => links.push({ from: it.c, to: k.c, stage: k.stage, kind: k.link }));
+      }));
+    });
+    // 2. satellites: scattered through their slice (best-candidate sampling = evenly spread but irregular),
+    //    then handed out by HSK level from the inside out, so the easy ones still sit nearest the root
+    groups.forEach((g, gi) => {
+      if (g.type !== 'leaf') return;
+      const span = spans[gi] + extra, s0 = starts[gi], rows = rowsOf(g, span, R1);
+      const rIn = R1 - ROW * .3; let rOut = rows[rows.length - 1].r + ROW * (g.list.length > 6 ? 1 : .45);
+      const pts = [];
+      rows.forEach(w => w.list.forEach((it, j) => {
+        let best = null, bestD = -1;
+        for (let t = 0; t < 400 && !(best && t >= 40); t++) {
+          if (t && t % 80 === 0) rOut += ROW * .3;                  // crowded: let the cluster spread a little further out
+          const r = Math.sqrt(rIn * rIn + rnd() * (rOut * rOut - rIn * rIn)), m = (BW * .5) / r;
+          if (span <= 2 * m) break;
+          const ang = s0 + m + rnd() * (span - 2 * m) + sw(r), x = Math.cos(ang) * r, y = Math.sin(ang) * r;
+          if (clash(x, y, nodes) || clash(x, y, pts)) continue;
+          const d = pts.reduce((mn, p) => Math.min(mn, Math.hypot(p.x - x, p.y - y)), 1e9);
+          if (d > bestD) { bestD = d; best = { x, y, r }; }
+        }
+        if (!best) { const r = w.r, ang = s0 + span * (j + .5) / w.list.length + sw(r); best = { x: Math.cos(ang) * r, y: Math.sin(ang) * r, r }; }
+        pts.push({ ...best, ring: 1 });
+      }));
+      pts.sort((p, q) => p.r - q.r);
+      g.list.forEach((it, i) => {
+        const p = pts[i];
+        nodes.push({ key: it.c, c: it.c, x: p.x, y: p.y, ring: 1, kind: 'leaf', stage: it.stage });
+        links.push({ from: f, to: it.c, stage: it.stage, kind: p.r < R1 + ROW * .5 && R1 <= 320 ? 'leaf' : 'leaf-far' });
       });
     });
-
+    a = starts.length ? starts[starts.length - 1] + spans[spans.length - 1] + extra + GAP : a;
     if (parts.length) {
-      const startA = -Math.PI * 0.88, spanA = Math.min(0.85, parts.length * 0.34);
+      const pr = Math.min(164, R1 * .8), pa1 = a0 - GAP * 2, pa0 = pa1 - partArc + .1;
       parts.forEach((p, i) => {
-        const a = startA + (parts.length > 1 ? (i / (parts.length - 1)) * spanA : spanA / 2);
-        nodes.push({ key: p.c, c: p.c, x: Math.cos(a) * 164, y: Math.sin(a) * 164, ring: 1, kind: 'part', stage: 'PART' });
+        const ang = parts.length > 1 ? pa0 + (i / (parts.length - 1)) * (pa1 - pa0) : (pa0 + pa1) / 2;
+        nodes.push({ key: p.c, c: p.c, x: Math.cos(ang) * pr, y: Math.sin(ang) * pr, ring: 1, kind: 'part', stage: 'PART' });
         links.push({ from: p.c, to: f, stage: 'PART', kind: 'part' });
       });
     }
-
-    const topReserve = nSpines ? (stackChains.some(sp => sp.some(s => s.sideKids.length > 0)) ? 1.15 : 0.62) : 0;
-    const partReserve = parts.length ? 0.85 : 0;
-    const aStart = -Math.PI / 2 + topReserve / 2 + 0.14;
-    const aEnd = Math.PI * 1.5 - topReserve / 2 - partReserve - 0.14;
-    const totalArc = Math.max(1.2, aEnd - aStart);
-
-    const hasExpandedLeaves = isExpanded && pickedLeaves.length > 16;
-    const branchWeight = branchTrees.reduce((sum, b) => sum + 1.15 + Math.min(4, b.kids.length) * 0.42, 0);
-    const leafWeight = (hasExpandedLeaves ? Math.min(18, pickedLeaves.length) : pickedLeaves.length) * 0.56;
-    const totalWeight = Math.max(1, branchWeight + leafWeight);
-
-    let cursor = aStart;
-    const branchArcTotal = totalArc * (branchWeight / totalWeight);
-    const leafArcTotal = totalArc - branchArcTotal;
-    const bCount = branchTrees.length, rightHalf = Math.ceil(bCount / 2);
-    const rightBranches = branchTrees.slice(0, rightHalf), leftBranches = branchTrees.slice(rightHalf);
-
-    const placeBranch = (b, ang, slotArc) => {
-      const r1 = bCount > 6 ? 196 : 174;
-      const bx = Math.cos(ang) * r1, by = Math.sin(ang) * r1;
-      nodes.push({ key: b.c, c: b.c, x: bx, y: by, ring: 1, kind: 'branch', stage: b.stage });
-      links.push({ from: f, to: b.c, stage: b.stage, kind: 'branch' });
-      const gk = b.kids;
-      const fanSpread = Math.min(Math.max(slotArc * 1.15, 0.42), gk.length > 3 ? 1.38 : 0.95);
-      gk.forEach((g, gi) => {
-        const off = gk.length > 1 ? ((gi / (gk.length - 1)) - 0.5) * fanSpread : 0;
-        const ga = ang + off, r2 = 142 + (gk.length > 4 && gi % 2 === 1 ? 36 : 0);
-        nodes.push({ key: g.c, c: g.c, x: bx + Math.cos(ga) * r2, y: by + Math.sin(ga) * r2, ring: 2, kind: 'branch-leaf', stage: g.stage });
-        links.push({ from: b.c, to: g.c, stage: g.stage, kind: 'branch' });
-      });
-    };
-
-    rightBranches.forEach(b => {
-      const w = 1.15 + Math.min(4, b.kids.length) * 0.42;
-      const slot = branchWeight ? branchArcTotal * (w / branchWeight) : 0;
-      placeBranch(b, cursor + slot / 2, slot);
-      cursor += slot;
-    });
-
-    if (pickedLeaves.length) {
-      const leafStart = cursor, leafSpan = Math.max(0.55, leafArcTotal);
-      if (!hasExpandedLeaves) {
-        const perArc = Math.max(4, Math.floor((leafSpan * 185) / 118));
-        let idx = 0, layer = 0;
-        while (idx < pickedLeaves.length) {
-          const r = 164 + layer * 126;
-          const cap = Math.max(perArc, Math.floor((leafSpan * r) / 114));
-          const take = Math.min(pickedLeaves.length - idx, cap);
-          for (let j = 0; j < take; j++) {
-            const lf = pickedLeaves[idx + j];
-            const ang = leafStart + (take > 1 ? (j + 0.5) / take : 0.5) * leafSpan;
-            const jit = (hash01(lf.c) - 0.5) * 18;
-            nodes.push({ key: lf.c, c: lf.c, x: Math.cos(ang) * (r + jit), y: Math.sin(ang) * (r + jit), ring: 1, kind: 'leaf', stage: lf.stage });
-            links.push({ from: f, to: lf.c, stage: lf.stage, kind: 'leaf' });
-          }
-          idx += take; layer++;
-        }
-      } else {
-        let idx = 0, ringR = 395;
-        while (idx < pickedLeaves.length) {
-          const cap = Math.max(12, Math.floor((2 * Math.PI * ringR) / 122));
-          const take = Math.min(pickedLeaves.length - idx, cap);
-          for (let j = 0; j < take; j++) {
-            const lf = pickedLeaves[idx + j];
-            const ang = Math.PI / 2 + ((j + 0.5) / take - 0.5) * Math.PI * 1.92;
-            const jit = (hash01(lf.c) - 0.5) * 20;
-            nodes.push({ key: lf.c, c: lf.c, x: Math.cos(ang) * (ringR + jit), y: Math.sin(ang) * (ringR + jit), ring: 1, kind: 'leaf', stage: lf.stage });
-            links.push({ from: f, to: lf.c, stage: lf.stage, kind: 'leaf-far' });
-          }
-          idx += take; ringR += 132;
-        }
-      }
-      cursor += leafArcTotal;
-    }
-
-    leftBranches.forEach(b => {
-      const w = 1.15 + Math.min(4, b.kids.length) * 0.42;
-      const slot = branchWeight ? branchArcTotal * (w / branchWeight) : 0;
-      placeBranch(b, cursor + slot / 2, slot);
-      cursor += slot;
-    });
-
-    relaxOverlap(nodes, true, 104, 114, 128, 134, 28);
 
     let minX = -150, maxX = 150, minY = -150, maxY = 150;
     nodes.forEach(n => {
@@ -788,7 +852,13 @@ const OffyDigi = (() => {
   function phonKidsOf(f) {
     const b = base(f), fs = formsOf(f), basePy = pyOf(b);
     const out = [];
-    for (const [c, x] of Object.entries(D.c)) {
+    // only characters whose sound part (x[12]) is this one or one of its forms can qualify (ARMOR needs that too)
+    partsIndex();
+    const seen = new Set(), cand = [];
+    for (const q of [b, ...fs, ...baseSet(fs)]) for (const c of sndIdx.get(q) || []) if (!seen.has(c)) { seen.add(c); cand.push(c); }
+    cand.sort((p, q) => charOrder.get(p) - charOrder.get(q));
+    for (const c of cand) {
+      const x = D.c[c];
       if (c === b || !lvOk(x[1])) continue;
       const isSound = (x[12] && (x[12] === b || fs.has(x[12]))) || (stageOf(c, f) === 'ARMOR');
       if (!isSound) continue;
@@ -1326,6 +1396,13 @@ const OffyDigi = (() => {
     </div>`;
   }
 
+  // a radical's variant forms over the whole character set: depends only on the data, so it is worked out once
+  const selfVarsMemo = new Map(); let selfVarsOfD = null;
+  function selfVarsOf(c, r) {
+    if (selfVarsOfD !== D) { selfVarsMemo.clear(); selfVarsOfD = D; }
+    if (!selfVarsMemo.has(c)) selfVarsMemo.set(c, HzKit.radFormBuckets(Object.keys(D.c), r, D).filter(bk => bk.info));
+    return selfVarsMemo.get(c);
+  }
   function cardHTML(c, stage, parent) {
     const b = BONUS[c], x = D.c[c], stg = STAGES[stage] || STAGES.ROOKIE, g = show(c);
     const rr = x ? x[3] && rad.get(x[3]) : radOfGlyph.get(c);
@@ -1342,8 +1419,7 @@ const OffyDigi = (() => {
       return `<button class="dg-part${parent && formsOf(parent).has(q) ? ' base' : ''}" data-dgo="${esc2(q)}" lang="zh-Hans">${esc2(show(q))}${sub ? `<small>${esc2(sub)}</small>` : ''}</button>`;
     }).join('<i>+</i>');
     const rSelf = radOfGlyph.get(c);
-    const selfVars = (rSelf && typeof HzKit !== 'undefined' && HzKit.radFormBuckets)
-      ? HzKit.radFormBuckets(Object.keys(D.c), rSelf, D).filter(bk => bk.info) : [];
+    const selfVars = (rSelf && typeof HzKit !== 'undefined' && HzKit.radFormBuckets) ? selfVarsOf(c, rSelf) : [];
     const varRow = selfVars.length >= 2
       ? `<p class="dg-row"><span>${T('รูปแปลงร่าง')}</span>${selfVars.map(bk => `<button type="button" class="dg-part${st.charForm === bk.key ? ' base' : ''}" data-cform="${esc2(bk.key)}" lang="zh-Hans">${esc2(bk.glyph)}<small>${esc2(bk.info.zh)} · ${esc2(bk.info.py)}</small></button>`).join('')}</p>` : '';
     const phonCnt = !b ? phonKidsOf(c).length : 0;
@@ -1388,12 +1464,15 @@ const OffyDigi = (() => {
   function paintCharFormBar(f, buckets) {
     const bar = host && host.querySelector('.dg-forms-slot');
     if (!bar) return;
-    if (!buckets || buckets.length < 2) { bar.innerHTML = ''; return; }
-    const tot = buckets.reduce((s, b) => s + b.count, 0);
-    bar.innerHTML = `<div class="hz-forms" role="group" aria-label="${T('รูปแปลงร่าง')}">
+    if (!buckets || buckets.length < 2) bar.innerHTML = '';
+    else {
+      const tot = buckets.reduce((s, b) => s + b.count, 0);
+      bar.innerHTML = `<div class="hz-forms" role="group" aria-label="${T('รูปแปลงร่าง')}">
       <button type="button" class="${st.charForm ? '' : 'on'}" data-cform="">${T('ทั้งหมด')} <small>${tot}</small></button>
       ${buckets.map(bk => `<button type="button" class="${st.charForm === bk.key ? 'on' : ''}" data-cform="${esc2(bk.key)}"><b lang="zh-Hans">${esc2(bk.glyph)}</b>${bk.info ? `<span>${esc2(bk.info.zh)} <em>${esc2(bk.info.py)}</em></span>` : ''}<small>${bk.count}</small></button>`).join('')}
     </div>`;
+    }
+    // (the row floats on the map, so it coming or going no longer resizes the map; fitBox leaves room for it)
   }
 
   /* ---------- paint (unified 3-realm frame: 字 อักษร | 声 เสียงพ้อง | 词 คำศัพท์) ---------- */
@@ -1405,6 +1484,11 @@ const OffyDigi = (() => {
     const vm = (wordMode || phonMode) && viewMode() === 'tree' ? 'radial' : viewMode();
     const focus = wordMode ? st.wTrail[st.wTrail.length - 1] : phonMode ? st.pTrail[st.pTrail.length - 1] : st.trail[st.trail.length - 1];
 
+    // the trail (and the char-forms row) float on the map's top-left corner instead of sitting above it, so the map
+    // box keeps one size and place in the sky and in a family: no jump of the frame, no resize (which re-laid the
+    // stars out in the middle of a flight)
+    const onMap = !sky && vm !== 'grid';
+    const trailBar = `<nav class="dg-trail" aria-label="trail">${trailHTML()}</nav>`, formsBar = wordMode || phonMode ? '' : `<div class="dg-forms-slot"></div>`;
     let subArea = '';
     if (sky) {
       const zList = wordMode ? WORD_ZONES : phonMode ? PHON_ZONES : ZONES;
@@ -1421,7 +1505,7 @@ const OffyDigi = (() => {
         </div>
         <div class="dg-legend">${W_ORDER.map(k => `<button type="button" class="w-${k}" data-wing="${k}" aria-pressed="false"><i></i><b lang="zh-Hans">${W_WINGS[k].zh}</b><span>${LANG === 'en' ? T(W_WINGS[k].sh) : W_WINGS[k].sh}</span><em class="dg-cnt"></em></button>`).join('')}</div>
       </div>
-      <nav class="dg-trail" aria-label="trail">${trailHTML()}</nav>`;
+      ${onMap ? '' : trailBar}`;
     } else if (phonMode) {
       subArea = `<div class="dg-subbar">
         <div class="dg-tg dg-vw" role="tablist">
@@ -1430,7 +1514,7 @@ const OffyDigi = (() => {
         </div>
         <div class="dg-legend">${PH_ORDER.map(k => `<button type="button" class="ph-${k}" data-pacc="${k}" aria-pressed="false"><span>${phDot(k)}${T(PH_META[k].sh)}</span><em class="dg-cnt"></em></button>`).join('')}</div>
       </div>
-      <nav class="dg-trail" aria-label="trail">${trailHTML()}</nav>`;
+      ${onMap ? '' : trailBar}`;
     } else {
       subArea = `<div class="dg-subbar">
         <div class="dg-tg dg-vw" role="tablist">
@@ -1440,8 +1524,7 @@ const OffyDigi = (() => {
         </div>
         <div class="dg-legend">${ORDER.map(k => `<button type="button" class="s-${k}" data-stage="${k}" aria-pressed="false"><i></i><b lang="zh-Hans">${STAGES[k].zh}</b><span>${LANG === 'en' ? T(STAGES[k].th) : STAGES[k].sh}</span><em class="dg-cnt"></em></button>`).join('')}</div>
       </div>
-      <nav class="dg-trail" aria-label="trail">${trailHTML()}</nav>
-      <div class="dg-forms-slot"></div>`;
+      ${onMap ? '' : trailBar + formsBar}`;
     }
 
     const hintTxt = sky
@@ -1455,6 +1538,7 @@ const OffyDigi = (() => {
       : phonMode ? (LANG === 'en' ? 'Search phonetic, pinyin, Thai/EN…' : 'ค้นหาแกนเสียง พินอิน หรือไทย เช่น 青, qing, ฟ้า…')
       : (LANG === 'en' ? 'Search char, traditional, pinyin, meaning…' : 'ค้นหาจีนย่อ/เต็ม พินอิน ไทย อังกฤษ เช่น 木, shui, น้ำ…');
 
+    const oldSide = host.querySelector('.dg-side'), keepSide = oldSide ? oldSide.innerHTML : '', keepHtml = oldSide ? oldSide._dgHtml : undefined;
     host.innerHTML = `<div class="dg${wordMode ? ' is-word' : ''}${phonMode ? ' is-phon' : ''}${sky ? ' is-sky is-radial' : (vm === 'radial' ? ' is-radial' : '')}${!sky && vm === 'grid' ? ' is-grid' : ''}">
       <div class="dg-top">
         <div class="dg-tg dg-realm" role="tablist" aria-label="mode">
@@ -1475,50 +1559,209 @@ const OffyDigi = (() => {
               <div class="dg-world"></div>
               <div class="dg-hover-tip" hidden aria-live="polite"></div>
               <div class="dg-zoom"><button data-zoom="1" aria-label="zoom in">+</button><button data-zoom="-1" aria-label="zoom out">−</button><button data-zoom="0" aria-label="fit">${ic('repeat')}</button><button data-qpad aria-label="${LANG === 'en' ? 'Floating Quick-Write' : 'กระดานเขียนลอย'}" title="${LANG === 'en' ? 'Floating Quick-Write' : 'กระดานเขียนลอย'}">${ic('pen')}</button></div>
+              ${onMap ? `<div class="dg-ovl">${trailBar}${formsBar}</div>` : ''}
               <div class="dg-more-bar"></div>
               <p class="dg-hint">${hintTxt}</p>
             </div>`}
-        <aside class="dg-side"></aside>
+        <aside class="dg-side${keepSide ? ' calm' : ''}">${keepSide}</aside>
       </div>
       <div class="dg-fx" hidden></div></div>`;
 
-    if (sky) { wordMode ? drawWordSky() : phonMode ? drawPhonSky() : drawSky(); watchShape(); }
+    { const ns = host.querySelector('.dg-side'); if (ns && keepSide) ns._dgHtml = keepHtml; }
+    if (typeof DigiSky !== 'undefined') { const v = host.querySelector('.dg-view'); if (v && (sky || vm === 'radial')) DigiSky.mount(v); else DigiSky.unmount(); }
+    // the map's height depends on the bars above it (sky: 1 row, family: 3): settle it now, before the camera is
+    // fitted, or the view resizes 35 ms later and every fit runs twice (a dip and a bounce after each flight)
+    if (typeof HanziView !== 'undefined' && HanziView.fit) HanziView.fit();
+    // arriving from a dive into a star (sky → family): the family's root starts exactly where and as big as the star
+    // the dive ended on (same spot on the page, even though the map box moved), then the camera pulls back while the
+    // family unfolds out of it, one unbroken move. Without a star to start from (search), it grows in from the centre.
+    const enter = st.enter; st.enter = null;
+    const v0 = host.querySelector('.dg-view');
+    if (enter && enter.kind === 'in' && !sky && v0) {
+      const r = v0.getBoundingClientRect();
+      st.k = enter.px ? Math.max(.12, Math.min(3, enter.px / 76)) : (st.famK || .45) * .6;
+      st.tx = enter.px ? enter.cx - r.left : v0.clientWidth / 2;
+      st.ty = enter.px ? enter.cy - r.top : v0.clientHeight / 2;
+      st.hand = enter.px ? enter : null;   // fitBox lines the root's real box up with the star before it pulls back
+    }
+    const glide = !!enter;
+    if (sky) {
+      wordMode ? drawWordSky() : phonMode ? drawPhonSky() : drawSky(); watchShape();
+      if (enter && enter.kind === 'out' && v0) skyFrom(enter.key, v0, enter);
+    }
     else if (wordMode) {
       if (vm === 'grid') drawWordGrid(focus);
-      else { st.fitted = false; drawWordConstellation(focus, false); watchShape(); }
+      else { st.fitted = false; drawWordConstellation(focus, glide); watchShape(); }
     } else if (phonMode) {
       if (vm === 'grid') drawPhonGrid(focus);
-      else { st.fitted = false; drawPhonConstellation(focus, false); watchShape(); }
+      else { st.fitted = false; drawPhonConstellation(focus, glide); watchShape(); }
     } else {
-      if (vm === 'radial') { st.fitted = false; drawRadial(focus, false); watchShape(); }
+      if (vm === 'radial') { st.fitted = false; drawRadial(focus, glide); watchShape(); }
       else if (vm === 'grid') drawGrid(focus);
       else { drawTree(); watchShape(); }
+    }
+    if (enter && !calmMotion()) {
+      const w = host.querySelector('.dg-world');
+      // a flight hands over a star that stays on screen: only what is around it fades in; otherwise the whole view does
+      if (w && enter.px) { w.classList.add('dg-unfold'); setTimeout(() => w.classList.remove('dg-unfold'), 900); }
+      else if (w) w.classList.add('dg-enter');
     }
     if (typeof HanziView !== 'undefined' && HanziView.fit) setTimeout(HanziView.fit, 35);
   }
 
+  /* ---------- Moving between the sky and a family: fly, don't cut ---------- */
+  // camera tween to an exact place (used by the dive / rise-out moves)
+  // easeIn: starts gently and is still at full speed when it ends, so the next view (which starts fast, fitBox eases
+  // out) carries the motion on instead of the camera stopping dead between the two halves of a flight
+  const easeIn = t => 1 - Math.cos(t * Math.PI / 2);
+  // soft in and out, but still drifting at the end (40 % linear), so the hand-over to the next view never stops dead
+  const glideE = t => .4 * t + .6 * (1 - Math.cos(t * Math.PI)) / 2;
+  function camTo(k1, tx1, ty1, ms, done, ease) {
+    stopWheel();
+    cancelAnimationFrame(camAnim);
+    const a = { tx: st.tx, ty: st.ty, k: st.k };
+    let over = false, t0 = 0;
+    const finish = () => { if (over) return; over = true; cancelAnimationFrame(camAnim); st.k = k1; st.tx = tx1; st.ty = ty1; apply(); done(); };
+    const step = now => {
+      if (over) return;
+      // the clock starts on the first frame the browser actually paints: if building the view held the main
+      // thread, the move still plays from its start instead of jumping a third of the way in
+      if (!t0) { t0 = now - 16; setTimeout(finish, ms + 400); }
+      const t = Math.min(1, (now - t0) / ms), e = ease ? ease(t) : t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      camAt(a, k1, tx1, ty1, e); apply();
+      if (t < 1) camAnim = requestAnimationFrame(step); else finish();
+    };
+    camAnim = requestAnimationFrame(step);
+    setTimeout(finish, ms + 1500);   // frames paused (hidden tab) → still arrive
+  }
+  let flying = false;
+  const calmMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // sky → family: fly into the tapped star while the rest of the sky fades, then open the family from that point
+  function diveInto(el, go) {
+    const v = host && host.querySelector('.dg-view'), w = host && host.querySelector('.dg-world');
+    const m = el && el.style.transform.match(/translate\(([-\d.]+)px, ?([-\d.]+)px\)/);
+    if (flying) return;
+    if (!v || !w || !m || calmMotion()) { go(); return; }
+    flying = true;
+    // a gentle approach, not a plunge: stop when the star looks about as big as the family's root will once the
+    // family is fitted, so the family then only keeps drifting the same way (a touch closer), never zooms back out
+    const fk = famFitK(el.dataset.sky) || st.famK || .45, rootPx = 76 * fk * nkAt(fk);
+    const hw = ((el.querySelector('.dg-hex') || el).getBoundingClientRect().width / st.k) || 56;   // as drawn (with its counter-scale)
+    const x = +m[1], y = +m[2], k1 = Math.min(st.k * 2.6, Math.max(st.k * 1.15, rootPx * .85 / hw));
+    el.classList.add('dg-dive'); w.classList.add('dg-leave');
+    camTo(k1, v.clientWidth / 2 - x * k1, v.clientHeight / 2 - y * k1, 520, () => {
+      flying = false;
+      st.enter = { kind: 'in', ...handOver(el) };
+      go(); st.enter = null;
+    }, glideE);
+  }
+  // move the camera so the box el (inside the world) lies on h (page centre cx, cy and width px)
+  // Done twice: the new zoom can change the counter-scale (--nk) of the box itself, the second pass settles that.
+  function alignTo(el, h, v) {
+    for (let i = 0; i < 2; i++) {
+      apply();
+      const r = el.getBoundingClientRect(), vr = v.getBoundingClientRect();
+      if (!r.width || !h.px) return;
+      const f = h.px / r.width, ex = r.left + r.width / 2 - vr.left, ey = r.top + r.height / 2 - vr.top;
+      st.tx = ex - (ex - st.tx) * f + (h.cx - vr.left - ex);
+      st.ty = ey - (ey - st.ty) * f + (h.cy - vr.top - ey);
+      st.k *= f;
+    }
+    apply();
+  }
+  const nkAt = k => Math.min(1.35, Math.max(1, .4 / k));   // the sky / root counter-scale at zoom k (as lod sets it)
+  // where a star's box is on the page and how big it looks: the next view starts with its star exactly there
+  function handOver(el) {
+    const h = el && (el.querySelector('.dg-hex') || el), r = h && h.getBoundingClientRect();
+    return r && r.width ? { px: r.width, cx: r.left + r.width / 2, cy: r.top + r.height / 2 } : {};
+  }
+  // family → sky: one steady pull-back. The family folds into its root star while the camera already backs away,
+  // then the sky takes over with that same star, same place and size, and keeps backing away to the whole sky
+  function riseOut(key, go) {
+    const v = host && host.querySelector('.dg-view'), w = host && host.querySelector('.dg-world');
+    if (flying) return;
+    if (!v || !w || calmMotion()) { go(); return; }
+    const root = w.querySelector('.dg-n.r0');
+    const m = root && root.style.transform.match(/translate\(([-\d.]+)px, ?([-\d.]+)px\)/);
+    flying = true;
+    const done = () => { flying = false; st.enter = { kind: 'out', key, ...(m ? handOver(root) : {}) }; go(); st.enter = null; };
+    if (!m) { w.classList.add('dg-leave-all'); camTo(st.k * .3, v.clientWidth / 2 - (v.clientWidth / 2 - st.tx) * .3, v.clientHeight / 2 - (v.clientHeight / 2 - st.ty) * .3, 300, done); return; }
+    root.classList.add('dg-dive'); w.classList.add('dg-leave');
+    // end with the root a little bigger than its star will sit in the fitted sky, so the sky only continues outwards
+    const sk = st.skyK || .26, starPx = 56 * sk * nkAt(sk) * 1.5;
+    const rw = ((root.querySelector('.dg-hex') || root).getBoundingClientRect().width / st.k) || 76;
+    const k1 = Math.max(st.k * .4, Math.min(st.k * .9, starPx / rw));
+    camTo(k1, v.clientWidth / 2 - m[1] * k1, v.clientHeight / 2 - m[2] * k1, 440, done, glideE);
+  }
+  // sky just drawn (already fitted): start on the star we came from — where the family's root was left, same size
+  // on screen — then glide out to the whole sky
+  function skyFrom(key, v, from) {
+    const sel = isWord() ? 'data-whub' : isPhon() ? 'data-phub' : 'data-sky';
+    const find = k => k && host.querySelector(`.dg-sky-n[${sel}="${CSS.escape(k)}"]`);
+    // the family's root may not be a sky star itself (相 opened from 目): hand over to the nearest one on the trail
+    const trail = isWord() ? st.wTrail : isPhon() ? st.pTrail : st.trail;
+    let el = find(key);
+    for (let i = trail.length - 1; !el && i >= 0; i--) el = find(trail[i]) || find(base(trail[i]));
+    const m = el && el.style.transform.match(/translate\(([-\d.]+)px, ?([-\d.]+)px\)/);
+    const hex = el && el.querySelector('.dg-hex');
+    if (m && from && from.px && hex && hex.offsetWidth) {
+      const r = v.getBoundingClientRect(), k = Math.min(3, from.px / hex.offsetWidth);
+      st.tx = from.cx - r.left - m[1] * k; st.ty = from.cy - r.top - m[2] * k; st.k = k;
+      alignTo(hex, from, v);   // exact place and on-screen size (the box is not always centred on its anchor)
+      el.classList.add('dg-keep');
+      setTimeout(() => el.classList.remove('dg-keep'), 900);
+    } else {
+      const k = Math.min(2.6, st.k * 3);
+      if (m) { st.tx = v.clientWidth / 2 - m[1] * k; st.ty = v.clientHeight / 2 - m[2] * k; }
+      else { st.tx = v.clientWidth / 2 - (v.clientWidth / 2 - st.tx) * 3; st.ty = v.clientHeight / 2 - (v.clientHeight / 2 - st.ty) * 3; }
+      st.k = k;
+    }
+    apply();
+    applySkyZone(true);
+  }
+
   /* ---------- Sky Map Drawing (Char & Word) ---------- */
-  function drawSky() {
+  function drawSky(glide) {
     const world = host.querySelector('.dg-world'); if (!world) return;
+    const before = new Set([...world.querySelectorAll('.dg-sky-n')].map(el => el.dataset.sky));
     skyLay = layoutSky(); lay = null; wLay = null; wSkyLay = null;
     const svg = `<svg class="dg-svg sky" width="1" height="1" aria-hidden="true">${skyLay.links.map(l =>
       `<line class="dg-sky-l" data-zone="${l.zone}" x1="${l.from.x.toFixed(1)}" y1="${l.from.y.toFixed(1)}" x2="${l.to.x.toFixed(1)}" y2="${l.to.y.toFixed(1)}"/>`
     ).join('')}</svg>`;
     const labels = skyLay.labels.map(lb =>
-      `<button type="button" class="dg-sky-lbl" data-zone="${lb.id}" style="transform:translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px) translate(-50%,-50%)">${lb.icon} <span>${esc2(lb.title)}</span><em>${lb.count}</em></button>`
+      `<button type="button" class="dg-sky-lbl" data-zone="${lb.id}" style="transform:translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px) translate(-50%,-50%) scale(var(--ik,1))">${lb.icon} <span>${esc2(lb.title)}</span><em>${lb.count}</em></button>`
     ).join('');
     const stars = skyLay.nodes.map(n =>
-      `<button type="button" class="dg-n dg-sky-n t${n.tier}${n.preview ? ' has-st' : ''}" data-sky="${esc2(n.key)}" data-zone="${n.zone}" style="transform:translate(${n.x.toFixed(1)}px,${n.y.toFixed(1)}px) translate(-50%,var(--hy))" aria-label="${esc2(show(n.key))}">${skyNodeInner(n)}</button>`
+      `<button type="button" class="dg-n dg-sky-n t${n.tier}${n.preview ? ' has-st' : ''}${before.size && !before.has(n.key) ? ' born' : ''}" data-sky="${esc2(n.key)}" data-zone="${n.zone}" style="transform:translate(${n.x.toFixed(1)}px,${n.y.toFixed(1)}px) translate(-50%,var(--hy))" aria-label="${esc2(show(n.key))}">${skyNodeInner(n)}</button>`
     ).join('');
+    const was = glide && !calmMotion() ? new Map([...world.querySelectorAll('.dg-sky-n')].map(el => [el.dataset.sky, el.style.transform])) : null;
     world.innerHTML = svg + labels + stars;
+    if (was && was.size) morphStars(world, was);
     const moreBar = host.querySelector('.dg-more-bar');
     if (moreBar) {
       moreBar.innerHTML = st.skyAll
         ? `<button type="button" class="dg-more-pill" data-skyall>${T('แสดงเฉพาะรากหลัก')}</button>`
         : `<button type="button" class="dg-more-pill" data-skyall>+ ${T('แสดงรากทั้งหมด')} (${skyLay.totalActive})</button>`;
     }
-    host.querySelector('.dg-side').innerHTML = skyGuideHTML();
-    applySkyZone(false);
+    setSide(skyGuideHTML());
+    applySkyZone(!!glide);
+  }
+  // stars that were already on screen slide from their old place to the new one (with the camera glide);
+  // lines and zone names wait until the stars have landed
+  function morphStars(world, was) {
+    const moved = [];
+    world.querySelectorAll('.dg-sky-n').forEach(el => {
+      const from = was.get(el.dataset.sky);
+      if (from && from !== el.style.transform) { moved.push([el, el.style.transform]); el.style.transition = 'none'; el.style.transform = from; }
+    });
+    if (!moved.length) return;
+    world.classList.add('dg-morph');
+    void world.offsetWidth;
+    moved.forEach(([el, to]) => { el.style.transition = 'transform .5s cubic-bezier(.4,0,.2,1)'; el.style.transform = to; });
+    setTimeout(() => {
+      moved.forEach(([el]) => { el.style.transition = ''; });
+      world.classList.remove('dg-morph');
+    }, 900);
   }
 
   function drawWordSky() {
@@ -1528,7 +1771,7 @@ const OffyDigi = (() => {
       `<line class="dg-sky-l" data-zone="${l.zone}" x1="${l.from.x.toFixed(1)}" y1="${l.from.y.toFixed(1)}" x2="${l.to.x.toFixed(1)}" y2="${l.to.y.toFixed(1)}"/>`
     ).join('')}</svg>`;
     const labels = wSkyLay.labels.map(lb =>
-      `<button type="button" class="dg-sky-lbl" data-zone="${lb.id}" style="transform:translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px) translate(-50%,-50%)">${lb.icon} <span>${esc2(lb.title)}</span><em>${lb.count}</em></button>`
+      `<button type="button" class="dg-sky-lbl" data-zone="${lb.id}" style="transform:translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px) translate(-50%,-50%) scale(var(--ik,1))">${lb.icon} <span>${esc2(lb.title)}</span><em>${lb.count}</em></button>`
     ).join('');
     const stars = wSkyLay.nodes.map(n =>
       `<button type="button" class="dg-n dg-sky-n t${n.tier} is-whub" data-whub="${esc2(n.key)}" data-zone="${n.zone}" style="transform:translate(${n.x.toFixed(1)}px,${n.y.toFixed(1)}px) translate(-50%,var(--hy))" aria-label="${esc2(show(n.key))}">${wordSkyNodeInner(n)}</button>`
@@ -1536,7 +1779,7 @@ const OffyDigi = (() => {
     world.innerHTML = svg + labels + stars;
     const moreBar = host.querySelector('.dg-more-bar');
     if (moreBar) moreBar.innerHTML = '';
-    host.querySelector('.dg-side').innerHTML = wordSkyGuideHTML();
+    setSide(wordSkyGuideHTML());
     applySkyZone(false);
   }
 
@@ -1547,7 +1790,7 @@ const OffyDigi = (() => {
       `<line class="dg-sky-l" data-zone="${l.zone}" x1="${l.from.x.toFixed(1)}" y1="${l.from.y.toFixed(1)}" x2="${l.to.x.toFixed(1)}" y2="${l.to.y.toFixed(1)}"/>`
     ).join('')}</svg>`;
     const labels = pSkyLay.labels.map(lb =>
-      `<button type="button" class="dg-sky-lbl" data-zone="${lb.id}" style="transform:translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px) translate(-50%,-50%)">${lb.icon} <span>${esc2(lb.title)}</span><em>${lb.count}</em></button>`
+      `<button type="button" class="dg-sky-lbl" data-zone="${lb.id}" style="transform:translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px) translate(-50%,-50%) scale(var(--ik,1))">${lb.icon} <span>${esc2(lb.title)}</span><em>${lb.count}</em></button>`
     ).join('');
     const stars = pSkyLay.nodes.map(n =>
       `<button type="button" class="dg-n dg-sky-n t${n.tier} is-phub" data-phub="${esc2(n.key)}" data-zone="${n.zone}" style="transform:translate(${n.x.toFixed(1)}px,${n.y.toFixed(1)}px) translate(-50%,var(--hy))" aria-label="${esc2(show(n.key))}">${phonSkyNodeInner(n)}</button>`
@@ -1555,7 +1798,7 @@ const OffyDigi = (() => {
     world.innerHTML = svg + labels + stars;
     const moreBar = host.querySelector('.dg-more-bar');
     if (moreBar) moreBar.innerHTML = '';
-    host.querySelector('.dg-side').innerHTML = phonSkyGuideHTML();
+    setSide(phonSkyGuideHTML());
     applySkyZone(false);
   }
 
@@ -1574,7 +1817,7 @@ const OffyDigi = (() => {
     }).join('')}</svg>`;
 
     const labels = pLay.groupLabels.map(lb =>
-      `<span class="dg-wing-lbl ph-${lb.acc}" style="transform:translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px) translate(-50%,-50%)">${phDot(lb.acc)}${esc2(lb.text)}</span>`
+      `<span class="dg-wing-lbl ph-${lb.acc}" style="transform:translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px) translate(-50%,-50%) scale(var(--ik,1))">${phDot(lb.acc)}${esc2(lb.text)}</span>`
     ).join('');
 
     const nodesHtml = pLay.nodes.map(n => {
@@ -1585,7 +1828,7 @@ const OffyDigi = (() => {
     }).join('');
 
     const emptyMsg = pLay.nodes.length <= 1
-      ? `<p class="dg-none r" style="transform:translate(-50%,0) translate(0px,106px)">${T('ยังไม่มีอักษร HSK ที่ใช้แกนเสียงนี้')} (${typeof HzLv === 'undefined' ? '' : HzLv.label()})</p>` : '';
+      ? `<p class="dg-none r" style="transform:translate(-50%,0) translate(0px,106px) scale(var(--ik,1))">${T('ยังไม่มีอักษร HSK ที่ใช้แกนเสียงนี้')} (${typeof HzLv === 'undefined' ? '' : HzLv.label()})</p>` : '';
 
     world.innerHTML = svg + labels + nodesHtml + emptyMsg;
     const moreBar = host.querySelector('.dg-more-bar');
@@ -1598,7 +1841,7 @@ const OffyDigi = (() => {
     });
     const tr = host.querySelector('.dg-trail');
     if (tr) tr.innerHTML = trailHTML();
-    host.querySelector('.dg-side').innerHTML = phonCardHTML(pLay.f, st.pSel);
+    setSide(phonCardHTML(pLay.f, st.pSel));
     fitBox(pLay.box, animate, false);
   }
 
@@ -1630,7 +1873,7 @@ const OffyDigi = (() => {
       </section>`;
     }).join('');
     wrap.innerHTML = secs || `<p class="tr-empty">${T('ยังไม่มีอักษร HSK ที่ใช้แกนเสียงนี้')} (${typeof HzLv === 'undefined' ? '' : HzLv.label()})</p>`;
-    host.querySelector('.dg-side').innerHTML = phonCardHTML(f, st.pSel);
+    setSide(phonCardHTML(f, st.pSel));
   }
 
   function applySkyZone(animate) {
@@ -1661,7 +1904,7 @@ const OffyDigi = (() => {
     }).join('')}</svg>`;
 
     const wingLabels = wLay.wingLabels.map(lb =>
-      `<span class="dg-wing-lbl w-${lb.wing}" style="transform:translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px) translate(-50%,-50%)">${esc2(lb.text)}</span>`
+      `<span class="dg-wing-lbl w-${lb.wing}" style="transform:translate(${lb.x.toFixed(1)}px,${lb.y.toFixed(1)}px) translate(-50%,-50%) scale(var(--ik,1))">${esc2(lb.text)}</span>`
     ).join('');
 
     const nodesHtml = wLay.nodes.map(n => {
@@ -1672,7 +1915,7 @@ const OffyDigi = (() => {
     }).join('');
 
     const emptyMsg = wLay.nodes.length <= 1
-      ? `<p class="dg-none r" style="transform:translate(-50%,0) translate(0px,106px)">${T('ยังไม่มีคำศัพท์ HSK ที่ใช้ตัวอักษรนี้')} (${typeof HzLv === 'undefined' ? '' : HzLv.label()})</p>` : '';
+      ? `<p class="dg-none r" style="transform:translate(-50%,0) translate(0px,106px) scale(var(--ik,1))">${T('ยังไม่มีคำศัพท์ HSK ที่ใช้ตัวอักษรนี้')} (${typeof HzLv === 'undefined' ? '' : HzLv.label()})</p>` : '';
 
     world.innerHTML = svg + wingLabels + nodesHtml + emptyMsg;
 
@@ -1695,7 +1938,7 @@ const OffyDigi = (() => {
     const tr = host.querySelector('.dg-trail');
     if (tr) tr.innerHTML = trailHTML();
 
-    host.querySelector('.dg-side').innerHTML = wordCardHTML(wLay.f, st.wSel);
+    setSide(wordCardHTML(wLay.f, st.wSel));
     fitBox(wLay.box, animate, wLay.hasMoreToggle);
   }
 
@@ -1735,7 +1978,7 @@ const OffyDigi = (() => {
     }).join('');
 
     wrap.innerHTML = secs || `<p class="tr-empty">${T('ยังไม่มีคำศัพท์ HSK ที่ใช้ตัวอักษรนี้')} (${typeof HzLv === 'undefined' ? '' : HzLv.label()})</p>`;
-    host.querySelector('.dg-side').innerHTML = wordCardHTML(f, st.wSel);
+    setSide(wordCardHTML(f, st.wSel));
   }
 
   /* ---------- Char Grid view ---------- */
@@ -1803,7 +2046,7 @@ const OffyDigi = (() => {
     }).join('');
 
     wrap.innerHTML = secs || `<p class="tr-empty">${T('ยังไม่มีอักษร HSK ที่ต่อยอดจากตัวนี้')} (${typeof HzLv === 'undefined' ? '' : HzLv.label()})</p>`;
-    host.querySelector('.dg-side').innerHTML = cardHTML(f, stageForFocus(f), st.trail[st.trail.length - 2]);
+    setSide(cardHTML(f, stageForFocus(f), st.trail[st.trail.length - 2]));
     writeBig(f);
   }
 
@@ -1814,6 +2057,8 @@ const OffyDigi = (() => {
     world.classList.remove('sf-on', 'z-dim', 'hov');
     host.querySelectorAll('.dg-legend [data-stage].on').forEach(el => { el.classList.remove('on'); el.setAttribute('aria-pressed', 'false'); });
     const next = layoutConstellation(f), prev = cur, from = new Map();
+    // (keepPlaces no longer pins old spots: the slice layout is ordered, so stars glide to their new slice instead)
+    lastRadial = f;
     lay = next; skyLay = null; wLay = null; wSkyLay = null; pLay = null; pSkyLay = null;
     paintCharFormBar(f, next.formBuckets);
     const focusPy = pyOf(f);
@@ -1823,8 +2068,9 @@ const OffyDigi = (() => {
     world.querySelectorAll('.dg-sky-n, .dg-sky-lbl, .dg-wing-lbl, .dg-wn, .dg-wroot, .dg-more, .dg-sec, .dg-none').forEach(el => el.remove());
 
     const keep = new Set(next.nodes.map(n => n.key));
-    [...world.querySelectorAll('.dg-n')].forEach(el => { if (!keep.has(el.dataset.n)) { el.classList.add('out'); setTimeout(() => el.remove(), 340); } });
+    [...world.querySelectorAll('.dg-n')].forEach(el => { if (!keep.has(el.dataset.n)) { el.classList.add('out'); setTimeout(() => el.remove(), 180); } });
 
+    const els = new Map();
     next.nodes.forEach(n => {
       let el = world.querySelector(`.dg-n[data-n="${CSS.escape(n.key)}"]`);
       const old = prev.get(n.key);
@@ -1833,17 +2079,18 @@ const OffyDigi = (() => {
         const link = next.links.find(l => l.to === n.key || (n.stage === 'PART' && l.from === n.key));
         const parentKey = link ? (link.from === n.key ? link.to : link.from) : null;
         const src = parentKey && (prev.get(parentKey) || next.nodes.find(m => m.key === parentKey));
-        from.set(n.key, old || (src ? { x: src.x, y: src.y } : { x: 0, y: 0 }));
+        from.set(n.key, old || (n.ring === 0 ? { x: n.x, y: n.y } : src ? { x: src.x, y: src.y } : { x: 0, y: 0 }));
       } else from.set(n.key, old || { x: n.x, y: n.y });
       const inLink = n.ring > 0 ? next.links.find(l => l.to === n.key) : null;
       const pPy = inLink ? pyOf(inLink.from) : focusPy;
       el.className = `dg-n r${n.ring} k-${n.kind} s-${n.stage}${n.ring === 0 ? ' on' : ''}${BONUS[n.c] ? ' is-bonus' : ''}`;
       el.setAttribute('aria-label', `${show(n.c)} ${T(STAGES[n.stage].th)}`);
       el.innerHTML = nodeInner(n.c, n.stage, n.ring > 0 ? pPy : '');
+      els.set(n.key, el);
     });
 
     if (!next.nodes.some(n => n.ring > 0 && n.stage !== 'PART')) {
-      world.insertAdjacentHTML('beforeend', `<p class="dg-none r" style="transform:translate(-50%,0) translate(0px,110px)">${T('ยังไม่มีอักษร HSK ที่ต่อยอดจากตัวนี้')} (${typeof HzLv === 'undefined' ? '' : HzLv.label()})</p>`);
+      world.insertAdjacentHTML('beforeend', `<p class="dg-none r" style="transform:translate(-50%,0) translate(0px,110px) scale(var(--ik,1))">${T('ยังไม่มีอักษร HSK ที่ต่อยอดจากตัวนี้')} (${typeof HzLv === 'undefined' ? '' : HzLv.label()})</p>`);
     }
 
     const moreBar = host.querySelector('.dg-more-bar');
@@ -1863,34 +2110,55 @@ const OffyDigi = (() => {
       el.classList.toggle('none', !n && el.dataset.stage !== 'ROOKIE');
     });
 
-    const born = new Set(next.nodes.filter(n => !prev.has(n.key)).map(n => n.key)), delay = new Map();
+    // the root never pops in: after a dive it is the very star the camera flew into, already on screen at full size
+    const born = new Set(next.nodes.filter(n => n.ring > 0 && !prev.has(n.key)).map(n => n.key)), delay = new Map();
+    // the outer ring's stagger is capped, so a big family (150+ satellites) unfolds in about the same time as a small one
+    const n1 = next.nodes.filter(n => n.ring === 1).length, n2 = next.nodes.filter(n => n.ring > 1).length;
+    const s1 = Math.min(14, 220 / Math.max(1, n1)), s2 = Math.min(10, 320 / Math.max(1, n2));
     let i1 = 0, i2 = 0;
-    next.nodes.forEach(n => delay.set(n.key, n.ring === 0 ? 0 : n.ring === 1 ? 35 + 14 * i1++ : 200 + 10 * i2++));
-    const back = t => { const c = 1.45; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); }, out3 = t => 1 - Math.pow(1 - t, 3);
+    next.nodes.forEach(n => delay.set(n.key, n.ring === 0 ? 0 : n.ring === 1 ? 35 + s1 * i1++ : 160 + s2 * i2++));
+    const out3 = t => 1 - Math.pow(1 - t, 3);
     const NODE_MS = 460, TOTAL = NODE_MS + Math.max(0, ...delay.values());
 
+    // per frame only the stars still moving (and their lines) are touched; the lines are made once and then only moved
+    const links = next.links.filter(l => keep.has(l.from) && keep.has(l.to)), settled = new Set();
+    let lineEls = null;
     const frame = ms => {
-      const pos = new Map(), prog = new Map();
+      const pos = new Map(), prog = new Map(), moving = new Set();
       next.nodes.forEach(n => {
-        const t = Math.max(0, Math.min(1, (ms - delay.get(n.key)) / NODE_MS)), isNew = born.has(n.key), e = isNew ? back(t) : out3(t), a = from.get(n.key) || n;
-        pos.set(n.key, { x: a.x + (n.x - a.x) * e, y: a.y + (n.y - a.y) * e }); prog.set(n.key, t);
-        const el = world.querySelector(`.dg-n[data-n="${CSS.escape(n.key)}"]`), p = pos.get(n.key);
+        // no overshoot: new stars glide out of their parent and settle (the old spring-back read as bouncing)
+        const t = Math.max(0, Math.min(1, (ms - delay.get(n.key)) / NODE_MS)), isNew = born.has(n.key), e = out3(t), a = from.get(n.key) || n;
+        const p = { x: a.x + (n.x - a.x) * e, y: a.y + (n.y - a.y) * e };
+        pos.set(n.key, p); prog.set(n.key, t);
+        if (settled.has(n.key)) return;
+        if (t >= 1) settled.add(n.key);
+        moving.add(n.key);
+        const el = els.get(n.key);
         if (!el) return;
-        const s = isNew ? .38 + .62 * Math.min(1, out3(t) * 1.04) : 1;
-        el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%, var(--hy)) scale(${s.toFixed(3)})`;
+        const s = isNew ? .6 + .4 * out3(t) : 1;
+        el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%, var(--hy))${s < 1 ? ` scale(${s.toFixed(3)})` : ''}`;
         el.style.opacity = isNew && t < 1 ? Math.min(1, t * 2.2).toFixed(2) : '';
       });
-      svg.innerHTML = next.links.map(l => {
-        const a = pos.get(l.from), b = pos.get(l.to); if (!a || !b) return '';
+      const first = !lineEls;
+      if (first) {
+        svg.innerHTML = links.map(l => `<line class="dg-l lk-${l.kind} s-${l.stage}${l.stage === 'PART' ? ' part' : ''}" data-a="${esc2(l.from)}" data-b="${esc2(l.to)}"/>`).join('');
+        lineEls = [...svg.querySelectorAll('line')];
+      }
+      links.forEach((l, i) => {
+        if (!first && !moving.has(l.from) && !moving.has(l.to)) return;
+        const ln = lineEls[i], a = pos.get(l.from), b = pos.get(l.to);
         const far = l.stage === 'PART' ? l.from : l.to;
         const p = born.has(far) ? out3(prog.get(far) || 0) : 1, part = l.stage === 'PART';
-        const draw = p < 1 && !part ? ` pathLength="1" stroke-dasharray="1" stroke-dashoffset="${(1 - p).toFixed(3)}"` : part && p < 1 ? ` style="opacity:${p.toFixed(2)}"` : '';
-        return `<line class="dg-l lk-${l.kind} s-${l.stage}${part ? ' part' : ''}" data-a="${esc2(l.from)}" data-b="${esc2(l.to)}" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"${draw}/>`;
-      }).join('');
+        ln.setAttribute('x1', a.x.toFixed(1)); ln.setAttribute('y1', a.y.toFixed(1));
+        ln.setAttribute('x2', b.x.toFixed(1)); ln.setAttribute('y2', b.y.toFixed(1));
+        if (p < 1 && !part) { ln.setAttribute('pathLength', '1'); ln.setAttribute('stroke-dasharray', '1'); ln.setAttribute('stroke-dashoffset', (1 - p).toFixed(3)); }
+        else if (ln.hasAttribute('pathLength')) { ln.removeAttribute('pathLength'); ln.removeAttribute('stroke-dasharray'); ln.removeAttribute('stroke-dashoffset'); }
+        if (part) ln.style.opacity = p < 1 ? p.toFixed(2) : '';
+      });
       cur = pos;
     };
 
-    host.querySelector('.dg-side').innerHTML = cardHTML(f, next.nodes[0].stage, st.trail[st.trail.length - 2]);
+    setSide(cardHTML(f, next.nodes[0].stage, st.trail[st.trail.length - 2]));
     const tr = host.querySelector('.dg-trail');
     if (tr) tr.innerHTML = trailHTML();
     writeBig(f);
@@ -1898,11 +2166,38 @@ const OffyDigi = (() => {
     if (!tween || matchMedia('(prefers-reduced-motion: reduce)').matches) {
       frame(TOTAL + 1); fitBox(next.box, false, next.hasMoreToggle); arrive(world); return;
     }
-    const t0 = performance.now();
+    let t0 = 0;
     cancelAnimationFrame(anim);
-    const tick = now => { const ms = now - t0; frame(ms); if (ms < TOTAL) anim = requestAnimationFrame(tick); else { frame(TOTAL + 1); arrive(world); } };
+    const tick = now => { if (!t0) t0 = now - 16; const ms = now - t0; frame(ms); if (ms < TOTAL) anim = requestAnimationFrame(tick); else { frame(TOTAL + 1); arrive(world); } };
+    frame(0);   // new stars get their start place now, before the first painted frame (no one-frame jump)
     anim = requestAnimationFrame(tick);
     fitBox(next.box, true, next.hasMoreToggle);
+  }
+
+  // re-layout of the same family: pin stars that are already on screen, push only the new ones clear of them
+  function keepPlaces(next, prev) {
+    const placed = [], fresh = [];
+    next.nodes.forEach((n, i) => { const p = prev.get(n.key); if (p || i === 0) { if (p) { n.x = p.x; n.y = p.y; } placed.push(n); } else fresh.push(n); });
+    // each new star takes the free spot nearest to where the layout wanted it (spiral search), so nothing overlaps
+    const W0 = 104, H0 = 118, root = next.nodes[0];
+    const hit = (x, y) => placed.some(p => { const big = p === root; return Math.abs(p.x - x) < (big ? 128 : W0) && Math.abs(p.y - y) < (big ? 136 : H0); });
+    fresh.forEach(n => {
+      if (hit(n.x, n.y)) {
+        let done = false;
+        for (let r = 24; r < 2400 && !done; r += 24) {
+          const steps = Math.max(8, Math.round(2 * Math.PI * r / 36)), a0 = Math.atan2(n.y, n.x);
+          for (let j = 0; j < steps && !done; j++) {
+            const a = a0 + (j % 2 ? 1 : -1) * Math.ceil(j / 2) * (2 * Math.PI / steps);
+            const x = n.x + Math.cos(a) * r, y = n.y + Math.sin(a) * r;
+            if (!hit(x, y)) { n.x = x; n.y = y; done = true; }
+          }
+        }
+      }
+      placed.push(n);
+    });
+    let minX = -150, maxX = 150, minY = -150, maxY = 150;
+    next.nodes.forEach(n => { minX = Math.min(minX, n.x - 64); maxX = Math.max(maxX, n.x + 64); minY = Math.min(minY, n.y - 72); maxY = Math.max(maxY, n.y + 66); });
+    next.box = { minX: minX - 24, maxX: maxX + 24, minY: minY - 24, maxY: maxY + 24 };
   }
 
   function arrive(world) {
@@ -1937,7 +2232,7 @@ const OffyDigi = (() => {
       const el = world.querySelector(`.dg-n[data-n="${CSS.escape(key)}"] .dg-hex`);
       world.style.setProperty('--hlc', el ? getComputedStyle(el).getPropertyValue('--lc') || 'var(--ink)' : 'var(--ink)');
       world.classList.add('hov');
-      if (isPen) {
+      if (isPen || world.classList.contains('lod-far')) {
         const b = base(key), x = D.c[b], mo = meanOf(key), stg = lay.nodes.find(n => n.key === key)?.stage;
         showHoverTip(`<b class="ht-ch"${lvC(key)} lang="${trad() ? 'zh-Hant' : 'zh-Hans'}">${esc2(show(key))}</b><div class="ht-t"><span class="pyx">${esc2(pyOf(key))}</span><em>${esc2(shortM(mo.t, 18))}</em>${stg && STAGES[stg] ? `<small>${esc2(T(STAGES[stg].sh))}${x ? ` · HSK ${x[1] === 7 ? '7–9' : x[1]}` : ''}</small>` : ''}</div>`);
       }
@@ -1981,20 +2276,35 @@ const OffyDigi = (() => {
     }
   }
 
+  // side panel: replace its content without replaying the entrance animation (no blank flash on every tap);
+  // identical content is left alone. The first card of a fresh panel still rises in.
+  function setSide(html) {
+    const el = host && host.querySelector('.dg-side'); if (!el) return;
+    if (el._dgHtml === html) return;
+    const first = el._dgHtml === undefined && !el.innerHTML.trim();
+    el.innerHTML = html; el._dgHtml = html;
+    el.classList.toggle('calm', !first);
+    if (!first && !matchMedia('(prefers-reduced-motion: reduce)').matches) { el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); }
+  }
+
   let hwTok = 0;
   async function writeBig(c) {
     const box = host.querySelector('.dg-side .dg-big'), tok = ++hwTok, g = show(c);
     if (!box || !D.c[c] || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // the same character is already being written in this box (expand / collapse / form filter): leave it alone
+    if (box.querySelector(`.dg-hw[data-g="${CSS.escape(g)}"]`)) return;
     try { if (!window.HanziWriter) await Fx.script('https://cdn.jsdelivr.net/npm/hanzi-writer@3.5/dist/hanzi-writer.min.js'); } catch (e) { return; }
+    // measure after the new view has painted, not in the middle of building it (that forced a second full layout)
+    await new Promise(r => setTimeout(r, 30));
     if (tok !== hwTok || !box.isConnected || !window.HanziWriter) return;
     const size = box.clientWidth - 8, ink = getComputedStyle(box).color, line = getComputedStyle(box).getPropertyValue('--line') || '#ddd';
     if (size < 20) return;
-    const holder = document.createElement('div'); holder.className = 'dg-hw';
+    const holder = document.createElement('div'); holder.className = 'dg-hw'; holder.dataset.g = g;
     let w;
     try {
       w = HanziWriter.create(holder, g, { width: size, height: size, padding: 6, showOutline: true, showCharacter: false, strokeColor: ink, outlineColor: line.trim() || '#ddd',
         strokeAnimationSpeed: 1.6, delayBetweenStrokes: 70,
-        onLoadCharDataSuccess: () => { if (tok !== hwTok || !box.isConnected) return; box.classList.add('writing'); box.appendChild(holder); w.animateCharacter({ onComplete: () => box.classList.remove('writing') }); },
+        onLoadCharDataSuccess: () => { if (tok !== hwTok || !box.isConnected) return; box.querySelectorAll('.dg-hw').forEach(x => x.remove()); box.classList.add('writing'); box.appendChild(holder); w.animateCharacter({ onComplete: () => box.classList.remove('writing') }); },
         onLoadCharDataError: () => { } });
     } catch (e) { return; }
     box.onclick = () => { if (w && box.contains(holder)) { box.classList.add('writing'); w.animateCharacter({ onComplete: () => box.classList.remove('writing') }); } };
@@ -2007,47 +2317,99 @@ const OffyDigi = (() => {
     const v = host.querySelector('.dg-view'); if (!v) return;
     if (ro) ro.disconnect();
     ro = new ResizeObserver(() => { clearTimeout(roT); roT = setTimeout(() => {
-      if (!host || !host.isConnected || !v.isConnected) return;
+      if (!host || !host.isConnected || !v.isConnected || flying) return;
+      // the view changed size (full screen, rotation, panel): if the learner zoomed or panned, keep their view
+      // and only keep it centred; otherwise glide to the new fit instead of jumping
+      const vw = v.clientWidth, vh = v.clientHeight;
+      if (st.userCam && st.vw) {
+        st.tx += (vw - st.vw) / 2; st.ty += (vh - st.vh) / 2; st.vw = vw; st.vh = vh;
+        clampCam(); apply(); return;
+      }
       if (isSky()) {
         const curSky = isWord() ? wSkyLay : isPhon() ? pSkyLay : skyLay;
-        if (curSky && Math.abs(viewAspect() - curSky.asp) > .14) isWord() ? drawWordSky() : isPhon() ? drawPhonSky() : drawSky();
-        else applySkyZone(false);
+        if (curSky && Math.abs(viewAspect() - curSky.asp) > .14) isWord() ? drawWordSky() : isPhon() ? drawPhonSky() : drawSky(true);
+        else applySkyZone(true);
       } else if (isWord() && wLay) {
-        if (Math.abs(viewAspect() - wLay.asp) > .14) drawWordConstellation(wLay.f, false);
-        else fitBox(wLay.box, false, wLay.hasMoreToggle);
+        if (Math.abs(viewAspect() - wLay.asp) > .14) drawWordConstellation(wLay.f, true);
+        else fitBox(wLay.box, true, wLay.hasMoreToggle);
       } else if (isPhon() && pLay) {
-        if (Math.abs(viewAspect() - pLay.asp) > .14) drawPhonConstellation(pLay.f, false);
-        else fitBox(pLay.box, false, false);
+        if (Math.abs(viewAspect() - pLay.asp) > .14) drawPhonConstellation(pLay.f, true);
+        else fitBox(pLay.box, true, false);
       } else if (radial() && lay) {
-        if (Math.abs(viewAspect() - lay.asp) > .14) drawRadial(st.trail[st.trail.length - 1], false);
-        else fitBox(lay.box, false, lay.hasMoreToggle);
+        if (Math.abs(viewAspect() - lay.asp) > .14) { lastRadial = null; drawRadial(st.trail[st.trail.length - 1], true); }
+        else fitBox(lay.box, true, lay.hasMoreToggle);
       }
     }, 160); });
     ro.observe(v);
   }
 
   let camAnim = 0, curBox = null;
+  // the zoom that fits box into a vw × vh view
+  function fitK(box, vw, vh, padBottom, padTop = 0) {
+    const pb = padBottom ? 44 : 12;
+    const bw = Math.max(180, box.maxX - box.minX), bh = Math.max(180, box.maxY - box.minY);
+    // a bigger view (full screen, iPad landscape) may show a small family bigger, not lost in empty sky
+    const cap = Math.min(1.7, Math.max(1.12, Math.min(vw, vh) / 430));
+    return Math.max(.14, Math.min(cap, (vw - 24) / bw, (vh - pb - padTop - 16) / bh));
+  }
+  // room the floating trail / forms rows take at the top of the map (the fit keeps the stars clear of them)
+  function ovlPad() {
+    const o = host && host.querySelector('.dg-ovl');
+    return o && o.offsetHeight ? o.offsetHeight + 4 : 0;
+  }
+  // before diving into a sky star: the zoom its family will be fitted at (layout is cheap now), so the dive can stop
+  // at the size the family starts from and the whole flight keeps one direction
+  function famFitK(g) {
+    const v = host && host.querySelector('.dg-view');
+    if (!g || !v || isWord() || isPhon()) return null;
+    const A = (D.amb || {})[g];
+    if (A && !radOfGlyph.get(g) && !BONUS[g]) g = `${g}@${A[A.length - 1]}`;
+    const so = st.open, sf = st.charForm;
+    try { st.open = {}; st.charForm = null; const L = layoutConstellation(g); return fitK(L.box, v.clientWidth, v.clientHeight, L.hasMoreToggle, 46 + ((L.formBuckets || []).length >= 2 ? 40 : 0)); }
+    catch (e) { return null; }
+    finally { st.open = so; st.charForm = sf; }
+  }
   function fitBox(box, animate, padBottom) {
     const v = host && host.querySelector('.dg-view'); if (!v || !box) return;
     curBox = box;
     const vw = v.clientWidth || 600, vh = v.clientHeight || 480;
-    const pb = padBottom ? 44 : 12;
-    const bw = Math.max(180, box.maxX - box.minX), bh = Math.max(180, box.maxY - box.minY);
-    const k1 = Math.max(.14, Math.min(1.12, (vw - 24) / bw, (vh - pb - 16) / bh));
+    st.vw = vw; st.vh = vh; st.userCam = false;
+    const pb = padBottom ? 44 : 12, pt = ovlPad();
+    const k1 = fitK(box, vw, vh, padBottom, pt);
+    if (isSky()) st.skyK = k1; else st.famK = k1;   // flights aim for these sizes
     const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
-    const tx1 = vw / 2 - cx * k1, ty1 = (vh - pb) / 2 - cy * k1;
+    const tx1 = vw / 2 - cx * k1, ty1 = (pt + vh - pb) / 2 - cy * k1;
+    stopWheel();
     cancelAnimationFrame(camAnim);
     if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      st.tx = tx1; st.ty = ty1; st.k = k1; apply(); st.fitted = true; return;
+      st.hand = null; st.tx = tx1; st.ty = ty1; st.k = k1; apply(); st.fitted = true; return;
     }
-    const a = { tx: st.tx, ty: st.ty, k: st.k }, t0 = performance.now();
+    // end of a dive: start with the new root's box lying exactly on the star the camera flew into
+    if (st.hand) {
+      const h = st.hand, el = host.querySelector('.dg-n.r0');
+      st.hand = null;
+      if (el && el.style.transform) alignTo(el.querySelector('.dg-hex') || el, h, v);
+    }
+    const a = { tx: st.tx, ty: st.ty, k: st.k };
+    let t0 = 0;
     const step = now => {
-      const t = Math.min(1, (now - t0) / 480), e = 1 - Math.pow(1 - t, 3);
-      st.tx = a.tx + (tx1 - a.tx) * e; st.ty = a.ty + (ty1 - a.ty) * e; st.k = a.k + (k1 - a.k) * e;
-      apply();
+      if (!t0) t0 = now - 16;   // clock from the first painted frame (see camTo)
+      // sine-out: picks up at about the speed a flight hands over with, then settles softly (cubic-out lurched off)
+      const t = Math.min(1, (now - t0) / 560), e = Math.sin(t * Math.PI / 2);
+      camAt(a, k1, tx1, ty1, e); apply();
       if (t < 1) camAnim = requestAnimationFrame(step);
     };
+    apply();   // a freshly built view shows its start camera now, not one frame later with no transform at all
     camAnim = requestAnimationFrame(step);
+  }
+  // camera at fraction e of a move from a to (k1, tx1, ty1). When the zoom changes, the move is one zoom about the single
+  // screen point that stays put (a pan + zoom is exactly that), with k in log space: every star travels on a straight
+  // line from that point and never swings off screen and back, which plain tx/ty interpolation does on big zooms.
+  function camAt(a, k1, tx1, ty1, e) {
+    const k = a.k * Math.pow(k1 / a.k, e);
+    if (Math.abs(k1 - a.k) < a.k * .02) { st.k = k; st.tx = a.tx + (tx1 - a.tx) * e; st.ty = a.ty + (ty1 - a.ty) * e; return; }
+    const fx = (tx1 - a.tx) / (a.k - k1), fy = (ty1 - a.ty) / (a.k - k1);   // world point that stays at the same screen spot
+    st.k = k; st.tx = a.tx + fx * (a.k - k); st.ty = a.ty + fy * (a.k - k);
   }
 
   function focusOn(c) {
@@ -2160,7 +2522,7 @@ const OffyDigi = (() => {
       + tree.all.map(n => `<button class="dg-n t s-${n.stage}${(st.sel || bChar) === n.c ? ' on' : ''}${BONUS[n.c] ? ' is-bonus' : ''}" data-n="${esc2(n.c)}" style="left:${n.x}px;top:${n.y}px">${nodeInner(n.c, n.stage)}</button>`).join('')
       + tree.all.filter(n => n.more).map(n => `<button class="dg-more t" data-more="${esc2(n.c)}" style="left:${n.x + COLW}px;top:${n.moreY}px">+${n.more} ${T('เพิ่มอีก')}</button>`).join('');
     const sel = tree.all.find(n => n.c === (st.sel || bChar)) || tree.root;
-    host.querySelector('.dg-side').innerHTML = cardHTML(sel.c, sel.stage, sel.p);
+    setSide(cardHTML(sel.c, sel.stage, sel.p));
     if (!tree.root.kids.length) world.insertAdjacentHTML('beforeend', `<p class="dg-none">${T('ยังไม่มีอักษร HSK ที่ต่อยอดจากตัวนี้')}</p>`);
     const v = host.querySelector('.dg-view'), vw = v.clientWidth || 600, vh = v.clientHeight || 480;
     curBox = { minX: 0, maxX: tree.w, minY: 0, maxY: tree.h };
@@ -2181,15 +2543,72 @@ const OffyDigi = (() => {
     if (minTy <= maxTy) st.ty = Math.max(minTy, Math.min(maxTy, st.ty));
     else st.ty = (minTy + maxTy) / 2;
   }
-  function apply() { const w = host && host.querySelector('.dg-world'); if (w) w.style.transform = `translate(${st.tx.toFixed(2)}px,${st.ty.toFixed(2)}px) scale(${st.k.toFixed(4)})`; }
+  function apply() { const w = host && host.querySelector('.dg-world'); if (w) { w.style.transform = `translate(${st.tx.toFixed(2)}px,${st.ty.toFixed(2)}px) scale(${st.k.toFixed(4)})`; lod(w); } if (typeof DigiSky !== 'undefined') DigiSky.pan(st.tx, st.ty, st.k); }
+  // level of detail: far away the family reads as a field of stars, closer in the boxes come back, then pinyin + meaning.
+  // Zone / wing labels and notes are counter-scaled so they stay readable at any zoom.
+  function lod(w) {
+    // during a flight the view being left is thrown away at the end: hold its detail level and sizes, so the star
+    // the camera flies at simply grows with the zoom (no counter-scale nibbling at it, no box ↔ dot switch on the way)
+    if (flying) return;
+    const k = st.k;
+    const far = k < .36, mid = !far && k < .62;
+    if (w._far !== far) { w._far = far; w.classList.toggle('lod-far', far); }
+    if (w._mid !== mid) { w._mid = mid; w.classList.toggle('lod-mid', mid); }
+    // these restyle every star, so they are only written when they change by a visible step (not on every frame)
+    const ik = Math.min(3.6, Math.max(1, .78 / k)), nk = nkAt(k);   // nk: sky radicals stay readable boxes when far, never touching
+    if (!w._ik || Math.abs(ik / w._ik - 1) > .015 || (ik === 1) !== (w._ik === 1)) { w._ik = ik; w.style.setProperty('--ik', ik.toFixed(3)); }
+    if (!w._nk || Math.abs(nk / w._nk - 1) > .015 || (nk === 1) !== (w._nk === 1)) { w._nk = nk; w.style.setProperty('--nk', nk.toFixed(3)); }
+    // bk: in a family, the stars that grow further (branch points, straight copies) stay readable boxes when far
+    const bk = Math.min(1.8, Math.max(1, .4 / k));
+    if (!w._bk || Math.abs(bk / w._bk - 1) > .015 || (bk === 1) !== (w._bk === 1)) { w._bk = bk; w.style.setProperty('--bk', bk.toFixed(3)); }
+  }
   function zoomAt(f, cx, cy) {
     if (!Number.isFinite(f) || f <= 0) return;
     const k = Math.max(.14, Math.min(2.6, st.k * f));
+    st.userCam = true;
     st.tx = cx - (cx - st.tx) * (k / st.k);
     st.ty = cy - (cy - st.ty) * (k / st.k);
     st.k = k;
     clampCam();
     apply();
+  }
+
+  // wheel / pinch: each turn moves a target zoom, the camera eases after it about the pointer (no visible steps)
+  let wz = null, wzRaf = 0;
+  const stopWheel = () => { cancelAnimationFrame(wzRaf); wzRaf = 0; wz = null; };
+  function wheelZoom(f, cx, cy) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { zoomAt(f, cx, cy); return; }
+    if (!wz) wz = { k: st.k };
+    wz.k = Math.max(.14, Math.min(2.6, wz.k * f)); wz.cx = cx; wz.cy = cy;
+    if (wzRaf) return;
+    let prev = 0;
+    const step = now => {
+      wzRaf = 0;
+      if (!wz) return;
+      const dt = prev ? Math.min(64, now - prev) : 16; prev = now;
+      const r = wz.k / st.k;
+      if (Math.abs(r - 1) < .003) { zoomAt(r, wz.cx, wz.cy); wz = null; return; }
+      zoomAt(Math.pow(r, 1 - Math.exp(-dt / 75)), wz.cx, wz.cy);
+      wzRaf = requestAnimationFrame(step);
+    };
+    wzRaf = requestAnimationFrame(step);
+  }
+  // zoom buttons: the same zoom as zoomAt, eased over a short glide instead of one jump
+  function zoomGlide(f, cx, cy) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { zoomAt(f, cx, cy); return; }
+    stopWheel();
+    cancelAnimationFrame(camAnim);
+    const k0 = st.k, k1 = Math.max(.14, Math.min(2.6, k0 * f));
+    if (k1 === k0) return;
+    let kNow = k0, t0 = 0;
+    const step = now => {
+      if (!t0) t0 = now - 16;
+      const t = Math.min(1, (now - t0) / 260), e = 1 - Math.pow(1 - t, 3);
+      const k = k0 * Math.pow(k1 / k0, e);
+      zoomAt(k / kNow, cx, cy); kNow = k;
+      if (t < 1) camAnim = requestAnimationFrame(step);
+    };
+    camAnim = requestAnimationFrame(step);
   }
 
   /* ---------- sound ---------- */
@@ -2450,6 +2869,19 @@ const OffyDigi = (() => {
     const inp = host && host.querySelector('.dg-q input');
     if (inp) { inp.value = ''; inp.blur(); }
     if (!it) return;
+    // from the sky: a radical that is a star on screen gets the real dive; anything else still grows in from the centre
+    if (it.kind !== 'word' && isSky() && !isWord() && !isPhon() && !flying) {
+      const el = host.querySelector(`.dg-sky-n[data-sky="${CSS.escape(it.key)}"]`);
+      if (el) { diveInto(el, () => setBase(it.key)); return; }
+    }
+    fromSky(() => pickSearchGo(it));
+  }
+  // a jump that starts in the sky lands with the same grow-in as a dive (paint reads st.enter), not a cut
+  function fromSky(go) {
+    if (isSky() && !calmMotion()) st.enter = { kind: 'in' };
+    try { go(); } finally { st.enter = null; }
+  }
+  function pickSearchGo(it) {
     if (it.kind === 'word') {
       if (!setWordBase(it.hub, it.key)) toast(T('ยังไม่มีคำศัพท์ HSK ที่ใช้ตัวอักษรนี้'), { icon: 'info' });
       return;
@@ -2504,27 +2936,30 @@ const OffyDigi = (() => {
     if (hits.length) { pickSearchItem(hits[0]); return; }
     const simp = toSimpStr(val), chars = [...simp];
     closeSearchDD();
-    if (isWord()) {
-      if (chars.length >= 2) {
-        const hit = D.w.find(w => w[0] === simp || showWord(w[0]) === val);
-        if (hit) { setWordBase([...hit[0]][0], hit[0]); return; }
+    fromSky(() => {
+      if (isWord()) {
+        if (chars.length >= 2) {
+          const hit = D.w.find(w => w[0] === simp || showWord(w[0]) === val);
+          if (hit) { setWordBase([...hit[0]][0], hit[0]); return; }
+        }
+        if (!setWordBase(chars[0])) toast(T('ยังไม่มีคำศัพท์ HSK ที่ใช้ตัวอักษรนี้'), { icon: 'info' });
+      } else if (isPhon()) {
+        const ch = chars[0];
+        if (!setPhonBase(ch)) {
+          const ph = D.c[ch] && D.c[ch][12];
+          if (!ph || !setPhonBase(ph, ch)) toast(T('ยังไม่มีอักษร HSK ที่ใช้แกนเสียงนี้'), { icon: 'info' });
+        }
+      } else {
+        if (!setBase(chars[0])) toast(T('ยังไม่มีอักษร HSK ที่ต่อยอดจากตัวนี้'), { icon: 'info' });
       }
-      if (!setWordBase(chars[0])) toast(T('ยังไม่มีคำศัพท์ HSK ที่ใช้ตัวอักษรนี้'), { icon: 'info' });
-    } else if (isPhon()) {
-      const ch = chars[0];
-      if (!setPhonBase(ch)) {
-        const ph = D.c[ch] && D.c[ch][12];
-        if (!ph || !setPhonBase(ph, ch)) toast(T('ยังไม่มีอักษร HSK ที่ใช้แกนเสียงนี้'), { icon: 'info' });
-      }
-    } else {
-      if (!setBase(chars[0])) toast(T('ยังไม่มีอักษร HSK ที่ต่อยอดจากตัวนี้'), { icon: 'info' });
-    }
+    });
   }
 
   function backToSky() {
-    st.mode = 'sky'; st.stageFilter = null; st.wFilter = null; st.pFilter = null;
+    const key = isWord() ? st.wTrail[st.wTrail.length - 1] : isPhon() ? st.pTrail[st.pTrail.length - 1] : st.trail[st.trail.length - 1];
     tone([[580, 440, 0, .09, 'sine']]);
-    paint();
+    const go = () => { st.mode = 'sky'; st.stageFilter = null; st.wFilter = null; st.pFilter = null; paint(); };
+    if (isSky() || isGrid()) go(); else riseOut(key, go);
   }
 
   let winBound = false;
@@ -2550,9 +2985,9 @@ const OffyDigi = (() => {
       if (d.close !== undefined) { const fx = host.querySelector('.dg-fx'); fx.hidden = true; fx.innerHTML = ''; return; }
       if (d.realm) { switchRealm(d.realm); return; }
       if (d.skyback !== undefined) { backToSky(); return; }
-      if (d.sky) { setBase(d.sky); return; }
-      if (d.whub) { isSky() ? setWordBase(d.whub) : focusWord(d.whub); return; }
-      if (d.phub) { isSky() ? setPhonBase(d.phub) : focusPhon(d.phub); return; }
+      if (d.sky) { diveInto(b, () => setBase(d.sky)); return; }
+      if (d.whub) { isSky() ? diveInto(b, () => setWordBase(d.whub)) : focusWord(d.whub); return; }
+      if (d.phub) { isSky() ? diveInto(b, () => setPhonBase(d.phub)) : focusPhon(d.phub); return; }
       if (d.toword) { setWordBase(d.toword); return; }
       if (d.tophon) { setPhonBase(d.tophon); return; }
       if (d.tochar) { setBase(d.tochar); return; }
@@ -2567,14 +3002,14 @@ const OffyDigi = (() => {
         st.pSel = d.pn;
         host.querySelectorAll('.dg-pn, .dg-gtile[data-pn]').forEach(el => el.classList.toggle('on', el.dataset.pn === d.pn));
         const curF = st.pTrail[st.pTrail.length - 1];
-        host.querySelector('.dg-side').innerHTML = phonCardHTML(curF, d.pn);
+        setSide(phonCardHTML(curF, d.pn));
         try { TTS.speak(d.pn); } catch (err) {}
         return;
       }
       if (d.proot) {
         st.pSel = null;
         host.querySelectorAll('.dg-pn, .dg-gtile[data-pn]').forEach(el => el.classList.remove('on'));
-        host.querySelector('.dg-side').innerHTML = phonCardHTML(d.proot, null);
+        setSide(phonCardHTML(d.proot, null));
         try { TTS.speak(d.proot); } catch (err) {}
         return;
       }
@@ -2596,7 +3031,7 @@ const OffyDigi = (() => {
         }
         return;
       }
-      if (d.skyall !== undefined) { st.skyAll = !st.skyAll; st.skyZone = 'all'; drawSky(); return; }
+      if (d.skyall !== undefined) { st.skyAll = !st.skyAll; st.skyZone = 'all'; drawSky(true); return; }
       if (d.zone) {
         if (isWord()) st.wSkyZone = st.wSkyZone === d.zone && d.zone !== 'all' ? 'all' : d.zone;
         else if (isPhon()) st.pSkyZone = st.pSkyZone === d.zone && d.zone !== 'all' ? 'all' : d.zone;
@@ -2609,14 +3044,14 @@ const OffyDigi = (() => {
         st.wSel = d.wn;
         host.querySelectorAll('.dg-wn, .dg-wgtile').forEach(el => el.classList.toggle('on', el.dataset.wn === d.wn));
         const curF = st.wTrail[st.wTrail.length - 1];
-        host.querySelector('.dg-side').innerHTML = wordCardHTML(curF, d.wn);
+        setSide(wordCardHTML(curF, d.wn));
         try { TTS.speak(d.wn); } catch (err) {}
         return;
       }
       if (d.wroot) {
         st.wSel = null;
         host.querySelectorAll('.dg-wn, .dg-wgtile').forEach(el => el.classList.remove('on'));
-        host.querySelector('.dg-side').innerHTML = wordCardHTML(d.wroot, null);
+        setSide(wordCardHTML(d.wroot, null));
         try { TTS.speak(d.wroot); } catch (err) {}
         return;
       }
@@ -2643,7 +3078,7 @@ const OffyDigi = (() => {
       if (d.n) {
         if (radial()) { ripple(d.n); hover(null); focusOn(d.n); }
         else if (isGrid()) { focusOn(d.n); }
-        else { st.sel = d.n; host.querySelectorAll('.dg-n').forEach(x => x.classList.toggle('on', x.dataset.n === d.n)); const n = tree.all.find(m => m.c === d.n); host.querySelector('.dg-side').innerHTML = cardHTML(n.c, n.stage, n.p); tone([[880, 1320, 0, .08, 'square']]); }
+        else { st.sel = d.n; host.querySelectorAll('.dg-n').forEach(x => x.classList.toggle('on', x.dataset.n === d.n)); const n = tree.all.find(m => m.c === d.n); setSide(cardHTML(n.c, n.stage, n.p)); tone([[880, 1320, 0, .08, 'square']]); }
         if (matchMedia('(max-width: 999px)').matches && !radial() && !isGrid()) host.querySelector('.dg-side').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         return;
       }
@@ -2661,7 +3096,7 @@ const OffyDigi = (() => {
           else if (isPhon() && pLay) fitBox(pLay.box, true, false);
           else if (radial() && lay) fitBox(lay.box, true, lay.hasMoreToggle);
           else drawTree();
-        } else zoomAt(d.zoom === '1' ? 1.24 : 1 / 1.24, v.clientWidth / 2, v.clientHeight / 2);
+        } else zoomGlide(d.zoom === '1' ? 1.3 : 1 / 1.3, v.clientWidth / 2, v.clientHeight / 2);
         return;
       }
       if (d.dgword) { if (typeof HzKit !== 'undefined') HzKit.openWord(d.dgword); else TTS.speak(d.dgword); return; }
@@ -2720,9 +3155,9 @@ const OffyDigi = (() => {
     /* ---------- Bulletproof Touch Pinch-Zoom, Pan, Soft Bounds & Safari Gesture Guard ---------- */
     host.addEventListener('pointerdown', e => {
       const v = e.target.closest('.dg-view');
-      if (!v || e.target.closest('.dg-zoom, .dg-more-bar, .dg-hover-tip')) return;
+      if (!v || e.target.closest('.dg-zoom, .dg-more-bar, .dg-hover-tip, .dg-ovl')) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      cancelAnimationFrame(camAnim);
+      cancelAnimationFrame(camAnim); stopWheel();
       hover(null);
       gState.pts.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       if (gState.pts.size === 1) {
@@ -2785,6 +3220,7 @@ const OffyDigi = (() => {
         if (gState.pan.moved) {
           st.tx = gState.pan.startTx + dx;
           st.ty = gState.pan.startTy + dy;
+          st.userCam = true;
           clampCam();
           apply();
           gState.suppressClickUntil = performance.now() + 240;
@@ -2856,10 +3292,12 @@ const OffyDigi = (() => {
       e.preventDefault();
       cancelAnimationFrame(camAnim);
       const r = v.getBoundingClientRect();
+      // how far the wheel turned (a mouse notch ≈ 100 px, a trackpad sends many small steps), not one fixed step
+      const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
       const factor = e.ctrlKey
-        ? Math.max(0.82, Math.min(1.22, Math.exp(-e.deltaY * 0.01)))
-        : (e.deltaY < 0 ? 1.13 : 1 / 1.13);
-      zoomAt(factor, e.clientX - r.left, e.clientY - r.top);
+        ? Math.max(0.82, Math.min(1.22, Math.exp(-dy * 0.01)))
+        : Math.max(1 / 1.3, Math.min(1.3, Math.exp(-dy * 0.0015)));
+      wheelZoom(factor, e.clientX - r.left, e.clientY - r.top);
     }, { passive: false });
   }
 

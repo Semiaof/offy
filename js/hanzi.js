@@ -595,7 +595,41 @@ const HanziView = (() => {
     else Router.replace('/hanzi/' + tab);
   }
 
+  // sky mode (full screen on the star map, css/compose.css): ☰ calls the bars, a tapped star slides its card in
+  function skyUi() {
+    const v = view(); if (!v || $id('hzSkyMenu')) return;
+    v.insertAdjacentHTML('beforeend', '<div class="hz-sky-shade" aria-hidden="true"></div>' +
+      '<button type="button" id="hzSkyMenu" class="hz-sky-btn" aria-label="เมนู" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>' +
+      '<button type="button" id="hzSideX" class="hz-side-x" aria-label="ปิด">✕</button>');
+  }
+  function skyClose(bars = true, side = true) {
+    const v = view(); if (!v) return;
+    if (bars) v.classList.remove('sm-bars');
+    if (side) v.classList.remove('sm-side');
+    const b = $id('hzSkyMenu'); if (b) b.setAttribute('aria-expanded', v.classList.contains('sm-bars') ? 'true' : 'false');
+  }
+  const skyOn = () => document.body.classList.contains('hz-full') && !!stage().querySelector('.dg');
+  // read in the capture phase: the star map re-draws on its own pointerup, so later the tapped star may be gone
+  let skyDown = null;
+  document.addEventListener('pointerdown', e => {
+    const t = e.target;
+    skyDown = skyOn() && t.closest('#hzStage .dg-view') && !t.closest('.dg-zoom, .dg-ovl, .dg-more-bar')
+      ? { x: e.clientX, y: e.clientY, star: !!t.closest('.dg-n') } : null;
+  }, true);
+  document.addEventListener('pointerup', e => {
+    const d = skyDown; skyDown = null;
+    if (!d || !skyOn() || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6) return;
+    if (d.star) { view().classList.add('sm-side'); skyClose(true, false); }
+    else skyClose();
+  }, true);
+  document.addEventListener('click', e => {
+    if (!skyOn()) return;
+    if (e.target.closest('#hzSkyMenu')) { view().classList.toggle('sm-bars'); skyClose(false, false); return; }
+    if (e.target.closest('#hzSideX')) skyClose(false, true);
+  });
+
   function full(on) {
+    if (on) skyUi(); else skyClose();
     document.body.classList.toggle('hz-full', on);
     try { Tip.hide(); } catch (e) { }
     const de = document.documentElement;
@@ -612,7 +646,7 @@ const HanziView = (() => {
 
   document.addEventListener('click', e => {
     const b = e.target.closest('#hzTabs [data-v]');
-    if (b) { sfx('tap'); Router.replace('/hanzi/' + b.dataset.v); return; }
+    if (b) { sfx('tap'); skyClose(); Router.replace('/hanzi/' + b.dataset.v); return; }
     if (e.target.closest('#hzFull')) { sfx('tap'); full(true); return; }
     if (e.target.closest('#hzExit')) { sfx('tap'); full(false); }
   });

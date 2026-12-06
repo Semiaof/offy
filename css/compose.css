@@ -60,6 +60,34 @@ body.hz-full #v-hanzi .ph .ph-t, body.hz-full #hzFull { display: none; }
 body.hz-full #v-hanzi .hz-exit { display: grid; }
 body.hz-full #v-hanzi .hz-bar { margin-bottom: 10px; }
 
+/* sky mode (2026-12-06): full screen on the star map = the sky fills the whole screen and every bar hides;
+   ☰ (top left) calls the bars over the sky, tapping a star slides its card in from the right, tapping empty
+   sky puts both away. The bars stay in the page flow (only hidden), so nothing re-lays out and the map never moves. */
+body.hz-full #v-hanzi.view:has(.dg) { padding-left: max(64px, env(safe-area-inset-left)); }
+body.hz-full #v-hanzi:has(.dg) .dg-view { position: fixed; inset: 0; z-index: 1; height: 100dvh !important; border-radius: 0; border: 0; }
+body.hz-full #v-hanzi:has(.dg) :is(.ph, .hz-bar, .dg-top, .dg-zones, .dg-subbar) { position: relative; z-index: 3; opacity: 0; visibility: hidden; transform: translateY(-8px);
+  transition: opacity .22s ease, transform .22s ease, visibility 0s linear .22s; }
+body.hz-full #v-hanzi.sm-bars:has(.dg) :is(.ph, .hz-bar, .dg-top, .dg-zones, .dg-subbar) { opacity: 1; visibility: visible; transform: none; transition: opacity .22s ease, transform .22s ease; }
+body.hz-full #v-hanzi:has(.dg) .dg-ovl { left: 64px; }
+.hz-sky-btn, .hz-side-x, .hz-sky-shade { display: none; }
+body.hz-full #v-hanzi:has(.dg) .hz-sky-btn { display: grid; position: fixed; z-index: 6; left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); width: 42px; height: 42px;
+  place-items: center; border-radius: 13px; background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1px solid var(--line); backdrop-filter: blur(10px); color: var(--ink); }
+body.hz-full #v-hanzi:has(.dg) .hz-sky-btn svg { width: 20px; height: 20px; }
+body.hz-full #v-hanzi.sm-bars:has(.dg) .hz-sky-btn { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
+body.hz-full #v-hanzi:has(.dg) .hz-sky-shade { display: block; position: fixed; z-index: 2; left: 0; right: 0; top: 0; height: 270px; pointer-events: none; opacity: 0; transition: opacity .22s ease;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--bg, #070b16) 92%, transparent) 55%, transparent); }
+body.hz-full #v-hanzi.sm-bars:has(.dg) .hz-sky-shade { opacity: 1; }
+body.hz-full #v-hanzi:has(.dg) .dg-side { position: fixed; z-index: 4; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(360px, calc(100vw - 24px)); max-height: none !important; overflow: auto; padding: 10px; border-radius: 20px; background: color-mix(in srgb, var(--surface) 90%, transparent);
+  border: 1px solid var(--line); backdrop-filter: blur(12px); transform: translateX(calc(100% + 30px)); transition: transform .32s cubic-bezier(.2, .8, .2, 1); }
+body.hz-full #v-hanzi.sm-side:has(.dg) .dg-side { transform: none; }
+body.hz-full #v-hanzi:has(.dg) .dg-side { padding-top: 46px; }   /* room for the ✕ above the card */
+body.hz-full #v-hanzi.sm-side:has(.dg) .hz-side-x { display: grid; position: fixed; z-index: 5; top: max(20px, env(safe-area-inset-top)); right: max(22px, env(safe-area-inset-right)); width: 32px; height: 32px;
+  place-items: center; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink); font-size: 15px; }
+body.hz-full #v-hanzi:has(.dg) .dg-zoom { transition: right .32s cubic-bezier(.2, .8, .2, 1); }
+@media (min-width: 760px) { body.hz-full #v-hanzi.sm-side:has(.dg) .dg-zoom { right: 386px; } }
+@media (prefers-reduced-motion: reduce) { body.hz-full #v-hanzi:has(.dg) :is(.dg-side, .dg-zoom, .hz-sky-shade, .ph, .hz-bar, .dg-top, .dg-zones, .dg-subbar) { transition: none; } }
+
 /* pen buttons inside search boxes */
 .q-pen { flex: none; width: 34px; height: 34px; margin-right: -6px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); transition: color .2s, background .2s; }
 .q-pen:hover, .q-pen:focus-visible { color: var(--accent-ink); background: var(--accent-soft); }

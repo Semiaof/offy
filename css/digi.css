@@ -93,6 +93,17 @@
 .dg-trail .dg-sky-back { font: 700 12.5px var(--ui); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent) 42%, var(--line)); background: var(--accent-soft); padding: 0 11px; }
 .dg-trail .dg-sky-back:hover { border-color: var(--accent); }
 .dg-trail i { font-style: normal; color: var(--faint); }
+/* the bars above the map are one row in the sky and in a family, so the map box never moves or resizes between them;
+   the trail and the char-forms row float on the map's top-left corner (js/digi.js paint · fitBox leaves room) */
+.dg-zones, .dg-subbar { min-height: 36px; }
+.dg-ovl { position: absolute; left: 10px; top: 10px; right: 58px; z-index: 5; display: grid; gap: 6px; justify-items: start; pointer-events: none; }
+.dg-ovl > * { pointer-events: auto; max-width: 100%; }
+.dg-ovl .dg-trail { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.dg-ovl .dg-trail::-webkit-scrollbar { display: none; }
+.dg-ovl .dg-trail button, .dg-ovl .hz-forms button { flex: none; backdrop-filter: blur(8px); background: color-mix(in srgb, var(--surface) 88%, transparent); box-shadow: var(--sh-1); }
+.dg-ovl .dg-trail button.dg-sky-back { background: color-mix(in srgb, var(--accent-soft) 92%, var(--surface)); }
+.dg-ovl .hz-forms { padding: 0; }
+.dg-ovl .hz-forms button.on { background: color-mix(in srgb, var(--accent-soft) 92%, var(--surface)); }
 
 /* graph & grid container */
 .dg-body { display: grid; gap: 12px; }
@@ -185,7 +196,7 @@
 
 .dg-n.s-PART .dg-hex { border-style: dashed; box-shadow: none; background: var(--surface-2); }
 .dg-n.t.on .dg-hex { border: 1.5px solid var(--ink); }
-.dg-n.out { opacity: 0; transition: opacity .28s; pointer-events: none; }
+.dg-n.out, .dg.is-radial .dg-n.out { opacity: 0; scale: .6; transition: opacity .15s ease-in, scale .15s ease-in; pointer-events: none; }
 .dg-more { position: absolute; height: 30px; padding: 0 12px; border-radius: 10px; border: 1px dashed var(--line-2); color: var(--accent-ink); font-size: 12px; font-weight: 600; background: var(--surface); white-space: nowrap; }
 .dg-zoom { position: absolute; right: 10px; top: 10px; z-index: 4; display: grid; gap: 6px; }
 .dg-zoom button { width: 36px; height: 36px; border-radius: 11px; border: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(8px); color: var(--ink-2); font-size: 18px; display: grid; place-items: center; box-shadow: var(--sh-1); }
@@ -308,7 +319,7 @@
 
 .dg-ripple { position: absolute; left: 0; top: 0; width: 58px; height: 58px; margin-top: -2px; border-radius: 16px; border: 2px solid var(--lc, var(--ink)); pointer-events: none; animation: dgRip .7s cubic-bezier(.2, .8, .3, 1) forwards; }
 @keyframes dgRip { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 2.3; } }
-.dg-n.r0.arrive .dg-hex { animation: dgArrive .62s cubic-bezier(.3, 1.6, .5, 1); }
+/* the root is already on screen at its size when a family lands: no size bounce, only the soft halo ring */
 .dg-n.r0.arrive .dg-hex::before { content: ""; position: absolute; inset: -4px; border-radius: 24px; border: 2px solid var(--lc, var(--ink)); pointer-events: none; animation: dgHalo .95s ease-out forwards; }
 @keyframes dgArrive { 0% { scale: .84; } 60% { scale: 1.07; } 100% { scale: 1; } }
 @keyframes dgHalo { from { opacity: .85; scale: 1; } to { opacity: 0; scale: 1.55; } }
@@ -514,3 +525,84 @@ body.hide-pinyin .dg-sky-n.t2 { --hy: -24px; }
 .dg-hover-tip .ht-t .pyx { font-size: 12.5px; font-weight: 700; line-height: 1.1; }
 .dg-hover-tip .ht-t em { font-style: normal; font-size: 12.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dg-hover-tip .ht-t small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* night-sky background (js/sky.js) — a canvas behind the constellation world */
+.dg-sky-bg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; border-radius: inherit; }
+/* sun / moon: tap to switch day and night, drag to pick the hour (js/sky.js) */
+.dg-view.sky-hov { cursor: pointer; }
+.dg-view.sky-grab, .dg-view.sky-grab * { cursor: grabbing !important; }
+.dg-sky-tip { position: absolute; z-index: 5; pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity .35s, transform .35s;
+  font-size: 13px; padding: 5px 12px; border-radius: 14px; white-space: nowrap; color: #17324f; background: rgba(255, 255, 255, .78);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); box-shadow: 0 4px 14px rgba(0, 0, 0, .15); }
+.dg-sky-tip.on { opacity: 1; transform: none; }
+:root[data-theme="dark"] .dg-sky-tip { color: #dfe8ff; background: rgba(20, 28, 50, .82); }
+.dg.is-radial .dg-view { background: radial-gradient(circle at 20% 24%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 45%), var(--surface); }
+:root[data-theme="dark"] .dg.is-radial .dg-view { background: #070b16; border-color: rgba(150, 170, 230, .16); }
+:root[data-theme="dark"] .dg.is-radial .dg-sky-l { stroke: rgba(180, 200, 255, .5); }
+
+/* side panel updates in place: no entrance replay (js/digi.js setSide), just a short soft swap */
+.dg-side.calm .dg-card, .dg-side.calm .dg-card > * { animation: none; }
+.dg-side.swap { animation: dgSwap .22s ease both; }
+@keyframes dgSwap { from { opacity: .6; } }
+/* the page scrollbar coming and going must not resize the map */
+html:has(.dg) { scrollbar-gutter: stable; }
+@media (prefers-reduced-motion: reduce) { .dg-side.swap { animation: none; } }
+/* stars that join an existing sky (show all radicals) fade in instead of popping */
+.dg.is-radial .dg-n.born { animation: dgStarIn .7s cubic-bezier(.2, .8, .3, 1) both; }
+@keyframes dgStarIn { from { opacity: 0; scale: .5; } }
+@media (prefers-reduced-motion: reduce) { .dg.is-radial .dg-n.born { animation: none; } }
+/* while kept stars slide to their new places (js/digi.js morphStars), lines and zone names wait, new stars come in behind */
+.dg-world.dg-morph > .dg-svg, .dg-world.dg-morph > .dg-sky-lbl { animation: dgLateIn .85s ease-out both; }
+.dg-world.dg-morph .dg-n.born { animation-delay: .2s; }
+@keyframes dgLateIn { 0%, 55% { opacity: 0; } 100% { opacity: 1; } }
+
+/* level of detail by zoom (js/digi.js lod): far = a field of stars, mid = boxes without the meaning line */
+/* every change of detail is a cross-fade (box ↔ glowing dot, labels in / out), never a one-frame swap */
+.dg-hex { transition: border-color .3s, transform .2s, box-shadow .3s, border-radius .3s, background-color .3s, color .25s; }
+.dg-n .pyx, .dg-n small { transition: opacity .25s; }
+.dg-n:not(.r0):not(.dg-sky-n) .dg-hex::before { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .3s;
+  background: radial-gradient(circle, #fff 0 8%, var(--lc, var(--accent)) 13%, color-mix(in srgb, var(--lc, var(--accent)) 32%, transparent) 30%, transparent 68%); }
+.dg-hex::after { transition: opacity .25s; }
+.dg-world.lod-far .dg-n:not(.r0):not(.t0) .pyx,
+.dg-world.lod-far .dg-n:not(.r0):not(.t0) small,
+.dg-world.lod-mid .dg-n:not(.r0) small { opacity: 0; }
+.dg-world.lod-far .dg-n:not(.r0):not(.t0):not(.dg-sky-n) .dg-hex { border-radius: 50%; border-color: transparent; box-shadow: none; color: transparent; background-color: transparent; }
+.dg-world.lod-far .dg-n:not(.r0):not(.t0):not(.dg-sky-n) .dg-hex::before { opacity: 1; }
+.dg-world.lod-far .dg-n:not(.r0):not(.t0):not(.dg-sky-n) .dg-hex::after { opacity: 0; }
+/* in a family the skeleton stays readable far away: characters that grow further keep their box (grown by --bk) */
+.dg.is-radial .dg-world.lod-far .dg-n:is(.k-branch, .k-stack):not(.r0):not(.t0):not(.dg-sky-n) .dg-hex { scale: var(--bk, 1); border-radius: 16px; background-color: var(--surface); border-color: var(--lc); color: var(--ink);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--lc) 35%, transparent); }
+.dg.is-radial .dg-world.lod-far .dg-n:is(.k-branch, .k-stack):not(.r0):not(.t0):not(.dg-sky-n) .dg-hex::before { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .dg-hex, .dg-hex::before, .dg-hex::after, .dg-n .pyx, .dg-n small { transition: none; } }
+/* far out over a big family the root stays an obvious centre */
+/* (grows smoothly with distance via --nk — a switch at the far threshold made the root jump in size mid-flight) */
+.dg-world .dg-n.r0 .dg-hex { scale: var(--nk, 1); }
+/* the radical sky is the place you read radicals: far away they stay boxes with the character, grown on the spot (--nk) */
+.dg.is-sky .dg-world.lod-far .dg-sky-n .dg-hex,
+.dg.is-sky .dg-world.lod-mid .dg-sky-n .dg-hex { scale: var(--nk, 1); }
+/* zone / wing labels and notes keep a readable size at any zoom */
+.dg-none.r { transform-origin: 50% 0; }   /* counter-scale lives in each inline transform: scale(var(--ik)) */
+/* lines keep their on-screen width whatever the zoom; far satellites' spokes only show on hover */
+.dg-svg line { vector-effect: non-scaling-stroke; }
+.dg-l.lk-leaf-far { opacity: 0; }
+:root[data-theme="dark"] .dg.is-radial .dg-l.lk-branch { stroke: rgba(175, 195, 245, .6); }
+:root[data-theme="dark"] .dg.is-radial .dg-l.lk-leaf { stroke: rgba(175, 195, 245, .5); opacity: .32; }
+/* far away the spokes to single satellites would only be a web: hide them, keep the real chains */
+.dg-world.lod-far .dg-l.lk-leaf { opacity: 0; }
+:root[data-theme="dark"] .dg.is-radial .dg-sky-l { stroke: rgba(180, 200, 255, .55); opacity: .6; }
+:root[data-theme="dark"] .dg.is-radial .dg-l.part { stroke: color-mix(in srgb, var(--PART) 80%, white); opacity: .9; }
+/* a hovered / tapped star always shows its own links, whatever the zoom or theme */
+.dg-world.hov .dg-l.hl { opacity: 1 !important; stroke: var(--hlc, var(--ink)) !important; }
+
+/* sky ⇄ family flights (js/digi.js diveInto / riseOut) */
+.dg-world.dg-leave .dg-n:not(.dg-dive), .dg-world.dg-leave .dg-sky-lbl, .dg-world.dg-leave .dg-wing-lbl, .dg-world.dg-leave .dg-none,
+.dg-world.dg-leave .dg-svg { opacity: 0 !important; transition: opacity .28s ease; }
+/* the view that takes over a flight: its star is already on screen, everything around it fades in (js/digi.js paint) */
+.dg-world.dg-unfold .dg-sky-n:not(.dg-keep), .dg-world.dg-unfold .dg-sky-lbl, .dg-world.dg-unfold .dg-wing-lbl,
+.dg-world.dg-unfold .dg-none, .dg-world.dg-unfold > .dg-svg.sky { animation: dgUnfold .45s ease-out .06s both; }
+@keyframes dgUnfold { from { opacity: 0; } }
+.dg-world.dg-leave .dg-dive .dg-hex { box-shadow: 0 0 0 3px var(--lc, var(--accent)), 0 0 34px color-mix(in srgb, var(--lc, var(--accent)) 70%, transparent); transition: box-shadow .3s; }
+.dg-world.dg-leave-all { opacity: 0; transition: opacity .3s ease-in; }
+.dg-world.dg-enter { animation: dgWorldIn .5s ease both; }
+@keyframes dgWorldIn { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .dg-world.dg-enter { animation: none; } }
