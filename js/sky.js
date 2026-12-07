@@ -459,5 +459,309 @@ const DigiSky = (() => {
     flyTo(rest(), d, false);
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
-  return { mount, unmount, pan: move };
+  /* ---------- reusable controlled sky stage (for VOL. 07 Time Book; never flips app theme) ---------- */
+  function createStage(host, opts = {}) {
+    if (!host) return null;
+    const scv = document.createElement('canvas');
+    scv.className = 'tb-sky-bg';
+    scv.setAttribute('aria-hidden', 'true');
+    host.prepend(scv);
+    const scx = scv.getContext('2d');
+    const stip = document.createElement('div');
+    stip.className = 'tb-sky-tip';
+    stip.setAttribute('aria-live', 'polite');
+    host.appendChild(stip);
+
+    const SKIP_S = opts.skip || '.tb-clock-wrap, .tb-side-glass, button, a, input';
+    let sW = 0, sH = 0, sdpr = 1, sraf = 0, slast = 0, slastDraw = 0, sseen = true, dead = false;
+    let sclock = isFinite(opts.hour) ? hour(opts.hour) : 14, sanim = null;
+    let sstars = [], sclouds = [], scl = null, sclx = null, sbirds = null, snextBird = 0, sshoot = null, snextShoot = 0;
+    let sgrab = null, shov = null, stipT = 0;
+
+    function sArcParams() {
+      const mobile = sW < 420;
+      const topZone = mobile ? 124 : Math.min(148, Math.max(106, sH * .38));
+      return { cx: sW * .5, cy: topZone, rx: sW * (mobile ? .38 : .42), ry: mobile ? 66 : Math.max(60, topZone - 38) };
+    }
+    function sArcPos(th) { const a = sArcParams(); return [a.cx - a.rx * Math.cos(th), a.cy - a.ry * Math.sin(th)]; }
+    function sHourFrom(x, y, which) {
+      const a = sArcParams();
+      let th = Math.atan2((a.cy - y) / a.ry, (a.cx - x) / a.rx);
+      if (th < -Math.PI / 2) th += 2 * Math.PI;
+      th = clamp(th, -.28, Math.PI + .28);
+      return hour((which === 'sun' ? 6 : 18) + th / Math.PI * 12);
+    }
+    function sBodyAt(x, y) {
+      const d = p => Math.hypot(x - p[0], y - p[1]), r = Math.max(34, Math.min(46, sW * .06));
+      if (Math.sin(thSun(sclock)) > -.08 && d(sArcPos(thSun(sclock))) < r) return 'sun';
+      if (Math.sin(thMoon(sclock)) > -.08 && d(sArcPos(thMoon(sclock))) < r) return 'moon';
+      return null;
+    }
+    function sSeedStars() {
+      const n = Math.max(80, Math.min(200, Math.round(sW * sH / 1700)));
+      sstars = Array.from({ length: n }, () => {
+        const bright = Math.random() < .09;
+        return { x: Math.random(), y: Math.random(), bright, r: bright ? rnd(1, 1.35) : rnd(.45, 1.05), a: rnd(.32, .85), p: rnd(0, 6.3), s: rnd(.7, 2.2), warm: Math.random() < .22 };
+      });
+    }
+    function sSeedClouds() {
+      if (sclouds.length) return;
+      for (let i = 0; i < 10; i++) {
+        const z = rnd(.28, 1);
+        sclouds.push({ img: puff(115 + z * 160), x: rnd(-.2, 1.2), y: rnd(.08, .86), z, v: .005 + z * .011 });
+      }
+      sclouds.sort((a, b) => a.z - b.z);
+    }
+    function sSize() {
+      if (dead || !host.isConnected) return;
+      const w = host.clientWidth, h = host.clientHeight;
+      if (!w || !h) return;
+      sdpr = Math.min(2, window.devicePixelRatio || 1);
+      const reseed = !sstars.length || Math.abs(w * h - sW * sH) > sW * sH * .45;
+      sW = w; sH = h;
+      scv.width = Math.round(sW * sdpr); scv.height = Math.round(sH * sdpr);
+      scx.setTransform(sdpr, 0, 0, sdpr, 0, 0);
+      if (reseed) sSeedStars();
+      sDraw(performance.now());
+    }
+    function sDrawClouds(dt, tint, sNight, calm) {
+      if (!scl) { scl = document.createElement('canvas'); sclx = scl.getContext('2d'); }
+      if (scl.width !== scv.width || scl.height !== scv.height) { scl.width = scv.width; scl.height = scv.height; }
+      sclx.setTransform(sdpr, 0, 0, sdpr, 0, 0); sclx.clearRect(0, 0, sW, sH);
+      const s = Math.min(1.05, Math.max(.52, Math.sqrt(sW * sH) / 620));
+      for (const c of sclouds) {
+        if (!calm) { c.x += c.v * dt / 1000 * .6; if (c.x > 1.25) c.x = -.35; }
+        const w = c.img.width * s, h = c.img.height * s;
+        sclx.globalAlpha = .52 + .42 * c.z;
+        sclx.drawImage(c.img, c.x * sW, c.y * sH * .88 - w * .15, w, h);
+      }
+      sclx.globalAlpha = 1;
+      if (tint[3] > 0) { sclx.globalCompositeOperation = 'source-atop'; sclx.fillStyle = rgba(tint, tint[3]); sclx.fillRect(0, 0, sW, sH); sclx.globalCompositeOperation = 'source-over'; }
+      scx.globalAlpha = 1 - sNight * .84; scx.drawImage(scl, 0, 0, sW, sH); scx.globalAlpha = 1;
+    }
+    function sDrawBirds(now, dt, sNight) {
+      if (!sbirds) {
+        if (!snextBird) snextBird = now + rnd(2800, 7500);
+        if (now < snextBird || sNight > .3) return;
+        sbirds = { x: -50, y: sH * rnd(.12, .36), k: [0, 1, 2, 3, 4].map(i => [i * -15, (i % 2 ? 1 : -1) * i * 5]) };
+      }
+      sbirds.x += dt / 1000 * 60;
+      scx.strokeStyle = `rgba(30,50,80,${.5 * (1 - sNight)})`; scx.lineWidth = 1.3; scx.lineCap = 'round';
+      sbirds.k.forEach(([dx, dy], i) => {
+        const x = sbirds.x + dx, y = sbirds.y + dy, f = Math.sin(now / 120 + i) * 3.5;
+        scx.beginPath(); scx.moveTo(x - 6, y - f); scx.quadraticCurveTo(x - 2.5, y - 1.5, x, y); scx.quadraticCurveTo(x + 2.5, y - 1.5, x + 6, y - f); scx.stroke();
+      });
+      if (sbirds.x > sW + 100) { sbirds = null; snextBird = now + rnd(8500, 16500); }
+    }
+    function sDrawMeteor(now, sNight) {
+      if (!sshoot) {
+        if (!snextShoot) snextShoot = now + rnd(3500, 8500);
+        if (now < snextShoot) return;
+        sshoot = { x: rnd(sW * .25, sW * .98), y: rnd(-5, sH * .3), ang: rnd(.32, .55), v: rnd(.45, .7), len: rnd(55, 105), t0: now };
+      }
+      const k = (now - sshoot.t0) / 1000, dist = k * sshoot.v * 900;
+      const hx = sshoot.x - Math.cos(sshoot.ang) * dist, hy = sshoot.y + Math.sin(sshoot.ang) * dist;
+      const life = Math.min(1, k * 4) * Math.max(0, 1 - k / 1.0);
+      if (life <= 0 || hx < -sshoot.len || hy > sH + sshoot.len) { sshoot = null; snextShoot = now + rnd(6500, 14500); return; }
+      const tx = hx + Math.cos(sshoot.ang) * sshoot.len, ty = hy - Math.sin(sshoot.ang) * sshoot.len;
+      const g = scx.createLinearGradient(hx, hy, tx, ty);
+      g.addColorStop(0, `rgba(255,255,255,${.9 * life * sNight})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+      scx.strokeStyle = g; scx.lineWidth = 1.3; scx.lineCap = 'round';
+      scx.beginPath(); scx.moveTo(hx, hy); scx.lineTo(tx, ty); scx.stroke();
+    }
+    function sRing(x, y, r, t, c) { scx.strokeStyle = c; scx.lineWidth = 2; scx.beginPath(); scx.arc(x, y, r + Math.sin(t * 5) * 2, 0, 6.2832); scx.stroke(); }
+
+    function sDraw(now) {
+      if (dead || !sW) return;
+      const t = now / 1000, calm = still(), dt = slastDraw ? Math.min(80, now - slastDraw) : 16; slastDraw = now;
+      const sSunE = Math.sin(thSun(sclock)), sMoonE = Math.sin(thMoon(sclock)), sNight = nightOf(sclock);
+      const [top, mid, hor, tint] = skyAt(sclock);
+      const isNightNow = sNight > .46, isDawnNow = !isNightNow && sSunE < .24;
+      host.classList.toggle('is-night', isNightNow);
+      host.classList.toggle('is-dawn', isDawnNow);
+
+      const g = scx.createLinearGradient(0, 0, 0, sH);
+      g.addColorStop(0, rgba(top)); g.addColorStop(.55, rgba(mid)); g.addColorStop(1, rgba(hor));
+      scx.fillStyle = g; scx.fillRect(0, 0, sW, sH);
+
+      if (sNight > .02) {
+        scx.save(); scx.translate(sW * .5, sH * .5); scx.rotate(-.38); scx.scale(1, .22);
+        const R = Math.max(sW, sH) * .85, mg = scx.createRadialGradient(0, 0, 0, 0, 0, R);
+        mg.addColorStop(0, `rgba(170,180,240,${.14 * sNight})`); mg.addColorStop(.4, `rgba(130,150,225,${.07 * sNight})`); mg.addColorStop(1, 'rgba(120,140,220,0)');
+        scx.fillStyle = mg; scx.beginPath(); scx.arc(0, 0, R, 0, 6.2832); scx.fill(); scx.restore();
+        for (const s of sstars) {
+          const tw = calm ? 1 : .55 + .45 * Math.sin(t * s.s + s.p), a = s.a * tw * sNight;
+          if (a < .02) continue;
+          const rgb = s.warm ? '255,226,180' : '220,232,255', x = s.x * sW, y = s.y * sH;
+          scx.fillStyle = `rgba(${rgb},${a})`;
+          if (s.bright) { scx.strokeStyle = `rgba(${rgb},${a * .35})`; scx.lineWidth = .6; scx.beginPath(); scx.moveTo(x - 3.5, y); scx.lineTo(x + 3.5, y); scx.moveTo(x, y - 3.5); scx.lineTo(x, y + 3.5); scx.stroke(); }
+          scx.beginPath(); scx.arc(x, y, s.r, 0, 6.2832); scx.fill();
+        }
+      }
+      if (sSunE > -.3) {
+        const [sx, sy] = sArcPos(thSun(sclock)), a = clamp((sSunE + .3) / .35), warm = 1 - clamp(sSunE / .45), big = Math.max(sW, sH);
+        const gc = lerpC([255, 242, 205], [255, 140, 64], warm), sg = scx.createRadialGradient(sx, sy, 0, sx, sy, big * (.45 + warm * .2));
+        sg.addColorStop(0, rgba(gc, .92 * a)); sg.addColorStop(.08, rgba(gc, .65 * a)); sg.addColorStop(.32, rgba(gc, (.16 + warm * .2) * a)); sg.addColorStop(1, rgba(gc, 0));
+        scx.fillStyle = sg; scx.fillRect(0, 0, sW, sH);
+        if (warm > .3) {
+          const ha = (warm - .3) / .7 * a, hg = scx.createRadialGradient(sx, sH, 0, sx, sH, sW * .7);
+          hg.addColorStop(0, `rgba(255,150,80,${.42 * ha})`); hg.addColorStop(.55, `rgba(255,120,110,${.14 * ha})`); hg.addColorStop(1, 'rgba(255,120,110,0)');
+          scx.fillStyle = hg; scx.fillRect(0, 0, sW, sH);
+        }
+        if (sSunE > .15 && !calm) {
+          scx.save(); scx.translate(sx, sy); scx.rotate(t / 40); scx.globalAlpha = .07 * clamp((sSunE - .15) / .3); scx.fillStyle = '#fff7da';
+          for (let i = 0; i < 12; i++) { scx.rotate(Math.PI / 6); scx.beginPath(); scx.moveTo(0, 0); scx.lineTo(big, -34); scx.lineTo(big, 34); scx.fill(); }
+          scx.restore();
+        }
+        const r = Math.max(15, Math.min(20, sW * .026)) + warm * 4;
+        scx.globalAlpha = a; scx.fillStyle = rgba(lerpC([255, 250, 238], [255, 128, 70], warm));
+        scx.beginPath(); scx.arc(sx, sy, r, 0, 6.2832); scx.fill(); scx.globalAlpha = 1;
+        if (shov === 'sun' || (sgrab && sgrab.which === 'sun')) sRing(sx, sy, r + 9, t, 'rgba(255,255,255,.85)');
+      }
+      if (sMoonE > -.15) {
+        const [mx, my] = sArcPos(thMoon(sclock)), a = clamp((sMoonE + .15) / .3) * (.38 + .62 * sNight), warm = 1 - clamp(sMoonE / .4);
+        const R = 110, mg = scx.createRadialGradient(mx, my, 0, mx, my, R);
+        mg.addColorStop(0, `rgba(220,230,255,${.28 * a})`); mg.addColorStop(1, 'rgba(220,230,255,0)');
+        scx.fillStyle = mg; scx.fillRect(mx - R, my - R, R * 2, R * 2);
+        const r = Math.max(14, Math.min(18, sW * .024));
+        scx.save(); scx.globalAlpha = a; scx.beginPath(); scx.arc(mx, my, r, 0, 6.2832); scx.clip();
+        scx.fillStyle = rgba(lerpC([244, 241, 228], [255, 214, 150], warm));
+        scx.beginPath(); scx.arc(mx, my, r, 0, 6.2832); scx.arc(mx + r * .41, my - r * .23, r * .91, 0, 6.2832, true); scx.fill('evenodd'); scx.restore();
+        if (shov === 'moon' || (sgrab && sgrab.which === 'moon')) sRing(mx, my, r + 9, t, 'rgba(220,230,255,.8)');
+      }
+      if (sNight < .98) { sSeedClouds(); sDrawClouds(dt, tint, sNight, calm); }
+      if (!calm) { sDrawBirds(now, dt, sNight); if (sNight > .84) sDrawMeteor(now, sNight); else sshoot = null; }
+    }
+
+    function sStep(dt) {
+      if (!sanim) return false;
+      const e = Math.sin(thSun(sclock));
+      const sp = 7.6 * (.38 + .62 * clamp(Math.abs(e) / .35)) * Math.min(1, .25 + (sclock - sanim.from) / 1.1) * Math.min(1, .16 + (sanim.to - sclock) / 1.5);
+      sclock = Math.min(sanim.to, sclock + (dt / 1000) * sp);
+      if (opts.onFlyTick) opts.onFlyTick(hour(sclock), false);
+      if (sclock >= sanim.to) {
+        const target = hour(sanim.to); sanim = null; sclock = target;
+        if (opts.onFlyTick) opts.onFlyTick(target, true);
+      }
+      return true;
+    }
+    function sLoop(now) {
+      sraf = 0;
+      if (dead || !scv.isConnected) { destroy(); return; }
+      if (still()) { sDraw(now); return; }
+      const dt = slast ? Math.min(64, now - slast) : 16;
+      if (!sseen || document.hidden) {
+        if (sanim) {
+          const target = hour(sanim.to); sanim = null; sclock = target;
+          if (opts.onFlyTick) opts.onFlyTick(target, true);
+          sDraw(now);
+        }
+        slast = 0; return;
+      }
+      const moving = sStep(dt) || !!sgrab || !!shov;
+      if (moving || now - slast >= 1000 / IDLE_FPS - 2) { slast = now; sDraw(now); }
+      sraf = requestAnimationFrame(sLoop);
+    }
+    function sKick() { if (!dead && !sraf && scv.isConnected) { slast = 0; sraf = requestAnimationFrame(sLoop); } }
+
+    const sLocal = e => { const r = host.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    function sShowTip(p) {
+      clearTimeout(stipT);
+      stip.textContent = typeof opts.labelOf === 'function' ? opts.labelOf(sclock) : `${hhmm(sclock)} · ${partOf(sclock)}`;
+      stip.style.left = clamp(p[0], 78, Math.max(78, sW - 78)) + 'px';
+      stip.style.top = Math.max(36, p[1] - 26) + 'px';
+      stip.classList.add('on');
+    }
+    function sDown(e) {
+      if (dead || (e.pointerType === 'mouse' && e.button !== 0) || e.target.closest(SKIP_S)) return;
+      const p = sLocal(e), b = sBodyAt(p[0], p[1]);
+      if (!b) return;
+      e.stopPropagation(); e.preventDefault();
+      sgrab = { which: b, x0: e.clientX, y0: e.clientY, moved: false, id: e.pointerId };
+      host.classList.add('sky-grab');
+      window.addEventListener('pointermove', sDrag, true);
+      window.addEventListener('pointerup', sUp, true);
+      window.addEventListener('pointercancel', sUp, true);
+      sKick();
+    }
+    function sDrag(e) {
+      if (!sgrab || e.pointerId !== sgrab.id) return;
+      e.stopPropagation();
+      if (!sgrab.moved && Math.hypot(e.clientX - sgrab.x0, e.clientY - sgrab.y0) > 5) sgrab.moved = true;
+      if (!sgrab.moved) return;
+      sanim = null;
+      const p = sLocal(e);
+      sclock = sHourFrom(p[0], p[1], sgrab.which);
+      sShowTip(sArcPos(sgrab.which === 'sun' ? thSun(sclock) : thMoon(sclock)));
+      if (opts.onDragHour) opts.onDragHour(sclock);
+      sKick();
+    }
+    function sUp(e) {
+      if (!sgrab || e.pointerId !== sgrab.id) return;
+      e.stopPropagation();
+      window.removeEventListener('pointermove', sDrag, true);
+      window.removeEventListener('pointerup', sUp, true);
+      window.removeEventListener('pointercancel', sUp, true);
+      const g = sgrab; sgrab = null;
+      host.classList.remove('sky-grab');
+      if (!g.moved) {
+        if (opts.onTapBody) opts.onTapBody(g.which);
+      } else {
+        stipT = setTimeout(() => stip.classList.remove('on'), 1200);
+        if (opts.onDragEnd) opts.onDragEnd(sclock);
+      }
+      sKick();
+    }
+    function sHover(e) {
+      if (dead || sgrab || e.buttons) return;
+      const p = sLocal(e), b = e.target.closest(SKIP_S) ? null : sBodyAt(p[0], p[1]);
+      if (b !== shov) { shov = b; host.classList.toggle('sky-hov', !!b); sKick(); }
+    }
+    function sLeave() { if (shov) { shov = null; host.classList.remove('sky-hov'); } }
+
+    host.addEventListener('pointerdown', sDown, true);
+    host.addEventListener('pointermove', sHover);
+    host.addEventListener('pointerleave', sLeave);
+    document.addEventListener('visibilitychange', sKick);
+    const sro = 'ResizeObserver' in window ? new ResizeObserver(sSize) : null;
+    if (sro) sro.observe(host);
+    const sio = 'IntersectionObserver' in window ? new IntersectionObserver(e => { sseen = e[e.length - 1].isIntersecting; sKick(); }) : null;
+    if (sio) sio.observe(host);
+    sSize();
+    sKick();
+
+    function destroy() {
+      if (dead) return;
+      dead = true;
+      if (sraf) cancelAnimationFrame(sraf); sraf = 0;
+      clearTimeout(stipT);
+      if (sro) sro.disconnect();
+      if (sio) sio.disconnect();
+      host.removeEventListener('pointerdown', sDown, true);
+      host.removeEventListener('pointermove', sHover);
+      host.removeEventListener('pointerleave', sLeave);
+      window.removeEventListener('pointermove', sDrag, true);
+      window.removeEventListener('pointerup', sUp, true);
+      window.removeEventListener('pointercancel', sUp, true);
+      document.removeEventListener('visibilitychange', sKick);
+      host.classList.remove('sky-hov', 'sky-grab');
+      if (scv.isConnected) scv.remove();
+      if (stip.isConnected) stip.remove();
+    }
+
+    return {
+      setHour(h) { if (dead) return; sanim = null; sclock = hour(h); sDraw(performance.now()); sKick(); },
+      flyTo(h) {
+        if (dead) return;
+        const base = sanim ? sanim.to : sclock, gap = mod(h - hour(base), 24);
+        if (gap < .02 && !sanim) { sclock = hour(h); if (opts.onFlyTick) opts.onFlyTick(sclock, true); sDraw(performance.now()); return; }
+        if (still() || !sseen || document.hidden) { sclock = hour(h); sanim = null; if (opts.onFlyTick) opts.onFlyTick(sclock, true); sDraw(performance.now()); return; }
+        sanim = { from: sclock, to: base + gap };
+        sKick();
+      },
+      destroy
+    };
+  }
+
+  return { mount, unmount, pan: move, createStage };
 })();

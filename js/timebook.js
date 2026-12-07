@@ -27,10 +27,10 @@
   const hourP = h => h === 2 ? 'liǎng' : n99p(h);
 
   const PERIODS = [
-    [0, 5, '凌晨', 'língchén', 'ตี (เช้ามืด)', 'small hours'], [5, 8, '早上', 'zǎoshang', 'ตอนเช้า', 'morning'],
-    [8, 11, '上午', 'shàngwǔ', 'ช่วงสาย', 'late morning'], [11, 13, '中午', 'zhōngwǔ', 'เที่ยง', 'noon'],
-    [13, 18, '下午', 'xiàwǔ', 'บ่าย', 'afternoon'], [18, 24, '晚上', 'wǎnshang', 'ค่ำ / กลางคืน', 'evening / night']];
-  const period = h => { const p = PERIODS.find(x => h >= x[0] && h < x[1]); return { zh: p[2], py: p[3], th: p[4], en: p[5] }; };
+    [0, 5, '凌晨', 'língchén', 'ตี (เช้ามืด)', 'small hours', 2.0], [5, 8, '早上', 'zǎoshang', 'ตอนเช้า', 'morning', 6.5],
+    [8, 11, '上午', 'shàngwǔ', 'ช่วงสาย', 'late morning', 9.5], [11, 13, '中午', 'zhōngwǔ', 'เที่ยง', 'noon', 12.0],
+    [13, 18, '下午', 'xiàwǔ', 'บ่าย', 'afternoon', 15.25], [18, 24, '晚上', 'wǎnshang', 'ค่ำ / กลางคืน', 'evening / night', 20.5]];
+  const period = h => { const hh = ((Math.floor(h) % 24) + 24) % 24; const p = PERIODS.find(x => hh >= x[0] && hh < x[1]) || PERIODS[0]; return { zh: p[2], py: p[3], th: p[4], en: p[5], jump: p[6] }; };
 
   /* every way to read h:m:s, most common first */
   function readings(h, m, s, h24) {
@@ -62,6 +62,48 @@
   /* ---------- state ---------- */
   const st = { h: 8, m: 30, s: 0, tab: 'clock', grab: null, hover: null, date: null, quiz: null };
   const h24 = () => !!S().tb24;
+  let sky = null;
+  const floatHour = () => st.h + st.m / 60 + st.s / 3600;
+  function setFromFloat(fh) {
+    const mins = Math.round((((fh % 24) + 24) % 24) * 60) % 1440;
+    st.h = Math.floor(mins / 60); st.m = mins % 60; st.s = 0;
+  }
+  function unmountSky() { if (sky) { sky.destroy(); sky = null; } }
+  function flip12h(body) {
+    live.stop();
+    if (typeof sfx === 'function') sfx('pop');
+    const target = (floatHour() + 12) % 24;
+    if (sky) sky.flyTo(target);
+    else { st.h = (st.h + 12) % 24; refresh(body); }
+  }
+  function mountSky(body) {
+    unmountSky();
+    if (st.tab !== 'clock' || typeof DigiSky === 'undefined' || !DigiSky.createStage) return;
+    const stage = $('#tbSkyStage', body);
+    if (!stage) return;
+    sky = DigiSky.createStage(stage, {
+      hour: floatHour(),
+      labelOf: h => {
+        const mins = Math.round((((h % 24) + 24) % 24) * 60) % 1440;
+        const hh = Math.floor(mins / 60), mm = mins % 60, p = period(hh);
+        return `${pad(hh)}:${pad(mm)} · ${p.zh} (${en() ? p.en : p.th})`;
+      },
+      onDragHour: h => { live.stop(); setFromFloat(h); refresh(body, true, false); },
+      onDragEnd: h => { setFromFloat(h); refresh(body, false, false); },
+      onTapBody: () => flip12h(body),
+      onFlyTick: (h, done) => { setFromFloat(h); refresh(body, !done, false); }
+    });
+    const glassEls = stage.querySelectorAll('.tb-clock-wrap, .tb-side-glass');
+    stage.addEventListener('pointermove', e => {
+      if (e.pointerType === 'touch') return;
+      glassEls.forEach(el => {
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        el.style.setProperty('--gx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+        el.style.setProperty('--gy', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+      });
+    });
+  }
 
   /* ---------- clock SVG (viewBox 0..200) ---------- */
   const R = 100, polar = (deg, r) => [R + r * Math.sin(deg * Math.PI / 180), R - r * Math.cos(deg * Math.PI / 180)];
@@ -124,10 +166,10 @@
       const { a, d } = angleAt(svg, e);
       if (st.grab) { e.preventDefault(); setFromAngle(st.grab, a); refresh(body, true); return; }
       if (e.pointerType === 'pen' || e.pointerType === 'mouse') {           // Pencil hover (M2+ iPad) / mouse hover
-        const k = nearest(a, d); if (k !== st.hover) { st.hover = k; refresh(body, true); }
+        const k = nearest(a, d); if (k !== st.hover) { st.hover = k; updateHands(svg); }
       }
     });
-    svg.addEventListener('pointerleave', () => { if (st.hover) { st.hover = null; refresh(body, true); } });
+    svg.addEventListener('pointerleave', () => { if (st.hover) { st.hover = null; updateHands(svg); } });
     svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
   }
 
@@ -149,9 +191,13 @@
   /* ---------- views ---------- */
   const pad = n => String(n).padStart(2, '0');
   function digital() {
-    const p = period(st.h);
-    if (h24()) return `<span class="tb-dig">${pad(st.h)}:${pad(st.m)}<small>:${pad(st.s)}</small></span>`;
-    return `<span class="tb-dig">${st.h % 12 || 12}:${pad(st.m)}<small>:${pad(st.s)} ${st.h < 12 ? 'AM' : 'PM'}</small></span><span class="tb-per" lang="zh-Hans">${p.zh} · ${en() ? p.en : p.th}</span>`;
+    const p = period(st.h), isDay = st.h >= 6 && st.h < 18;
+    const dig = h24()
+      ? `<span class="tb-dig">${pad(st.h)}:${pad(st.m)}<small>:${pad(st.s)}</small></span>`
+      : `<span class="tb-dig">${st.h % 12 || 12}:${pad(st.m)}<small>:${pad(st.s)} ${st.h < 12 ? 'AM' : 'PM'}</small></span>`;
+    return `${dig}<div class="tb-per-row">
+      <span class="tb-per"><b lang="zh-Hans">${p.zh}</b> ${p.py} · ${en() ? p.en : p.th}</span>
+      <button type="button" class="tb-ampm-btn" data-tbflip="1">${icn(isDay ? 'sun' : 'moon')} ${isDay ? L('สลับกลางคืน', 'Night') : L('สลับกลางวัน', 'Day')} (+12${L('ชม.', 'h')})</button></div>`;
   }
   function readingsHtml() {
     return readings(st.h, st.m, st.s, h24()).map(r => `<div class="rb-expr"><span class="rb-expr-tag">${esc(r.tag)}</span>
@@ -176,28 +222,35 @@
       el.classList.toggle('grab', st.grab === k); el.classList.toggle('hov', st.hover === k); };
     set('h', ((st.h % 12) + st.m / 60) * 30, 46); set('m', (st.m + st.s / 60) * 6, 70); set('s', st.s * 6, 80);
   }
-  function refresh(body, light) {
+  function refresh(body, light, syncSky = true) {
     const svg = $('#tbClock', body); if (svg) updateHands(svg);
     const g = $('#tbDigital', body); if (g) g.innerHTML = digital();
-    if (light && st.grab) return;                                            // keep dragging smooth: text updates on release / hover end
+    const p = period(st.h);
+    const pds = body.querySelectorAll('#tbPeriods .tb-pd');
+    if (pds.length) pds.forEach((el, idx) => el.classList.toggle('on', PERIODS[idx] && PERIODS[idx][2] === p.zh));
+    if (syncSky && sky) sky.setHour(floatHour());
+    if (light) return;                                                       // keep dragging / sky flight smooth: text updates on release / arrival
     const r = $('#tbReads', body); if (r) r.innerHTML = readingsHtml();
     const tp = $('#tbTip', body); if (tp) tp.innerHTML = tipHtml();
   }
 
   function clockTab() {
-    const pre = [['08:00:00', '8:00'], ['09:05:00', '9:05'], ['14:15:00', '14:15'], ['14:30:00', '14:30'], ['17:45:00', '17:45'], ['20:50:00', '20:50'], ['00:30:00', '0:30'], ['12:00:00', '12:00']];
+    const pre = [['02:00:00', '2:00'], ['06:30:00', '6:30'], ['09:05:00', '9:05'], ['12:00:00', '12:00'], ['14:15:00', '14:15'], ['14:30:00', '14:30'], ['17:45:00', '17:45'], ['20:50:00', '20:50']];
     return `<section class="tb-card">
-      <div class="tb-clock-row">
-        <div class="tb-clock-wrap" id="tbClockWrap">${clockSvg()}</div>
-        <div class="tb-side">
-          <div id="tbDigital" class="tb-digital">${digital()}</div>
-          <div class="tb-seg" role="group" aria-label="12/24">
-            <button type="button" data-tb24="0" class="${h24() ? '' : 'on'}">12 ${L('ชม.', 'h')} AM/PM</button>
-            <button type="button" data-tb24="1" class="${h24() ? 'on' : ''}">24 ${L('ชม.', 'h')}</button></div>
-          <div class="tb-step">
-            ${[['h', L('ชั่วโมง', 'Hour')], ['m', L('นาที', 'Min')], ['s', L('วินาที', 'Sec')]].map(([k, l]) =>
-              `<div><span>${l}</span><button type="button" data-tbstep="${k}:-1" aria-label="−">−</button><button type="button" data-tbstep="${k}:1" aria-label="+">+</button></div>`).join('')}</div>
-          <p class="tb-hint">${L('ลากเข็มด้วยนิ้วหรือ Apple Pencil · Pencil ชี้ลอยเหนือเข็มเพื่อดูว่าจะจับเข็มไหน', 'Drag any hand with finger or Apple Pencil · hover the Pencil to see which hand you will grab')}</p>
+      <div class="tb-stage" id="tbSkyStage">
+        <div class="tb-stage-badge">${L('ลากดวงอาทิตย์/พระจันทร์ · แตะสลับ AM/PM', 'Drag sun/moon · tap to flip AM/PM')}</div>
+        <div class="tb-clock-row">
+          <div class="tb-clock-wrap" id="tbClockWrap">${clockSvg()}</div>
+          <div class="tb-side"><div class="tb-side-glass">
+            <div id="tbDigital" class="tb-digital">${digital()}</div>
+            <div class="tb-seg" role="group" aria-label="12/24">
+              <button type="button" data-tb24="0" class="${h24() ? '' : 'on'}">12 ${L('ชม.', 'h')} AM/PM</button>
+              <button type="button" data-tb24="1" class="${h24() ? 'on' : ''}">24 ${L('ชม.', 'h')}</button></div>
+            <div class="tb-step">
+              ${[['h', L('ชั่วโมง', 'Hour')], ['m', L('นาที', 'Min')], ['s', L('วินาที', 'Sec')]].map(([k, l]) =>
+                `<div><span>${l}</span><button type="button" data-tbstep="${k}:-1" aria-label="−">−</button><button type="button" data-tbstep="${k}:1" aria-label="+">+</button></div>`).join('')}</div>
+            <p class="tb-hint">${L('ลากเข็มนาฬิกาหรือดวงอาทิตย์/พระจันทร์ได้ · Apple Pencil ชี้ลอยเหนือเข็มเพื่อดูว่าจะจับเข็มไหน', 'Drag hands or sun/moon · hover Apple Pencil to highlight a hand')}</p>
+          </div></div>
         </div>
       </div>
       <div class="rb-presets"><button type="button" class="rb-pre" data-tbset="now">${icn('clock')}${L('เวลาตอนนี้', 'Now')}</button>
@@ -212,8 +265,8 @@
         ['差', 'chà', 'ขาด / อีก…จะถึง', 'to (before)'], ['过', 'guò', 'เลย (三点过五分)', 'past'],
         ['小时', 'xiǎoshí', 'ชั่วโมง (ระยะเวลา)', 'hour (duration)'], ['分钟', 'fēnzhōng', 'นาที (ระยะเวลา)', 'minutes (duration)'], ['钟头', 'zhōngtóu', 'ชั่วโมง (ภาษาพูด)', 'hour (spoken)']]
         .map(([z, p, t, e]) => `<button type="button" class="tb-w" data-tbsay="${z}"><b lang="zh-Hans">${z}</b><span>${p}</span><small>${en() ? e : t}</small></button>`).join('')}</div></section>
-    <section class="rb-sec"><p class="rb-k">${L('ช่วงเวลาของวัน (ใช้กับนาฬิกา 12 ชั่วโมง)', 'Parts of the day (with 12-hour time)')}</p>
-      <div class="tb-periods">${PERIODS.map(p => `<button type="button" class="tb-pd${period(st.h).zh === p[2] ? ' on' : ''}" data-tbsay="${p[2]}"><b lang="zh-Hans">${p[2]}</b><span>${p[3]}</span><small>${en() ? p[5] : p[4]} · ${p[0]}:00–${p[1]}:00</small></button>`).join('')}</div>
+    <section class="rb-sec"><p class="rb-k">${L('ช่วงเวลาของวัน (แตะเพื่อดูท้องฟ้า + ฟังเสียง)', 'Parts of the day (tap to preview sky + listen)')}</p>
+      <div class="tb-periods" id="tbPeriods">${PERIODS.map((p, idx) => `<button type="button" class="tb-pd${period(st.h).zh === p[2] ? ' on' : ''}" data-tbper="${idx}"><b lang="zh-Hans">${p[2]}</b><span>${p[3]}</span><small>${en() ? p[5] : p[4]} · ${p[0]}:00–${p[1]}:00</small></button>`).join('')}</div>
       <p class="tb-note">${L('ขอบเขตแต่ละช่วงยืดหยุ่นตามคนพูด เช่น 7 โมงเช้า บางคนว่า 早上 บางคนว่า 上午 · ดึกมาก (23:00–01:00) มักพูด 半夜', 'Boundaries are flexible; very late at night people often say 半夜')}</p></section>`;
   }
 
@@ -324,15 +377,16 @@
   /* ---------- page ---------- */
   function draw() {
     const body = $('#bkBody'); if (!body || Book.id !== ID) return;
+    unmountSky();
     const tabs = [['clock', L('นาฬิกา 3 เข็ม', 'Clock')], ['date', L('ปี · เดือน · วัน', 'Dates')], ['dur', L('จุดเวลา vs ระยะเวลา', 'Point vs duration')], ['quiz', L('แบบฝึก', 'Practice')]];
     body.innerHTML = `<div class="rb tb">
       <header class="rb-hero"><div class="rb-hero-top"><div><h2><span lang="zh-Hans">时间与日期</span> ${L('เวลาและวันที่', 'Time & Dates')}</h2>
-        <p>${L('นาฬิกา 3 เข็มลากได้ด้วยนิ้วและ Apple Pencil · 12/24 ชั่วโมง · ปี เดือน วัน · จุดเวลากับระยะเวลา', '3-hand clock (finger & Apple Pencil) · 12/24 h · dates · point vs duration')}</p></div>
+        <p>${L('นาฬิกา 3 เข็ม + ท้องฟ้า 24 ชม. ลากได้ด้วยนิ้วและ Apple Pencil · 12/24 ชั่วโมง · ปี เดือน วัน · จุดเวลากับระยะเวลา', '3-hand clock + 24h live sky (finger & Apple Pencil) · 12/24 h · dates · point vs duration')}</p></div>
         <div class="sb-tools"><div class="gb-langs" role="group" aria-label="Language"><button type="button" class="gb-lg${en() ? '' : ' on'}" data-tblang="th">TH</button><button type="button" class="gb-lg${en() ? ' on' : ''}" data-tblang="en">EN</button></div></div></div>
         <nav class="rb-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" class="rb-tab${st.tab === k ? ' on' : ''}" data-tbtab="${k}">${esc(l)}</button>`).join('')}</nav></header>
       <div class="rb-body">${st.tab === 'clock' ? clockTab() : st.tab === 'date' ? dateTab() : st.tab === 'dur' ? durTab() : quizTab()}</div></div>`;
     const v = $('#bkVol'); if (v) v.textContent = `VOL. 07 · Time · ${L('เวลาและวันที่', 'Time & Dates')}`;
-    bindClock(body); live.mark();
+    bindClock(body); mountSky(body); live.mark();
     const di = $('#tbDate', body); if (di) di.onchange = () => { const p = di.value.split('-'); if (p.length === 3) { st.date = new Date(+p[0], +p[1] - 1, +p[2]); draw(); } };
   }
 
@@ -342,25 +396,39 @@
   const render0 = Book.render, show0 = Book.show;
   Book.show = function (id) {
     if (id === ID) { const n = new Date(); st.h = n.getHours(); st.m = n.getMinutes(); st.s = n.getSeconds(); }
+    else { live.stop(); unmountSky(); }
     return show0.apply(this, arguments);
   };
   Book.render = function () { const r = render0.apply(this, arguments); if (this.id === ID) draw(); return r; };
+  window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#/book/time')) { live.stop(); unmountSky(); } });
 
   $('#bkBody').addEventListener('click', e => {
     if (Book.id !== ID) return;
-    const t = e.target.closest('[data-tbsay],[data-tbtab],[data-tb24],[data-tbstep],[data-tbset],[data-tblang],[data-tbnum],[data-tbqcheck],[data-tbqopt],[data-tbqnext],[data-tbqwrite]');
+    const t = e.target.closest('[data-tbsay],[data-tbtab],[data-tb24],[data-tbstep],[data-tbset],[data-tblang],[data-tbnum],[data-tbqcheck],[data-tbqopt],[data-tbqnext],[data-tbqwrite],[data-tbflip],[data-tbper]');
     if (!t) return;
     e.stopPropagation();
     const ds = t.dataset, body = $('#bkBody');
     if (ds.tbsay) return say(ds.tbsay);
+    if (ds.tbflip) return flip12h(body);
+    if (ds.tbper != null) {
+      live.stop();
+      const p = PERIODS[+ds.tbper];
+      if (!p) return;
+      say(p[2]);
+      if (sky) sky.flyTo(p[6]);
+      else { setFromFloat(p[6]); refresh(body); }
+      return;
+    }
     if (typeof sfx === 'function') sfx('tap');
-    if (ds.tbtab) { st.tab = ds.tbtab; return draw(); }
+    if (ds.tbtab) { live.stop(); st.tab = ds.tbtab; return draw(); }
     if (ds.tb24) { S().tb24 = ds.tb24 === '1'; save(); return draw(); }
     if (ds.tblang) { S().rbLang = ds.tblang; save(); return draw(); }
     if (ds.tbstep) { live.stop(); const [k, by] = ds.tbstep.split(':'); if (k === 's') { st.s += +by; if (st.s > 59) { st.s = 0; bump('m', 1); } if (st.s < 0) { st.s = 59; bump('m', -1); } } else bump(k, +by); return refresh(body); }
     if (ds.tbset) {
       if (ds.tbset === 'now') { live.on ? live.stop() : live.start(); return; }
-      live.stop(); const [h, m, s] = ds.tbset.split(':').map(Number); st.h = h; st.m = m; st.s = s; return refresh(body);
+      live.stop(); const [h, m, s] = ds.tbset.split(':').map(Number);
+      if (sky) { sky.flyTo(h + m / 60 + s / 3600); return; }
+      st.h = h; st.m = m; st.s = s; return refresh(body);
     }
     if (ds.tbnum) return Router.go('/book/numbers');
     if (ds.tbqopt) return checkQuiz(body, ds.tbqopt);
