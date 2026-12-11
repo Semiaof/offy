@@ -166,7 +166,7 @@ const HandPad = (() => {
         context.stroke();
       }
     });
-    if (rootEl) rootEl.classList.toggle('empty', !list.length);
+    if (rootEl) rootEl.classList.toggle('hp-empty', !list.length);  // not 'empty': app.css .empty (no-results text) adds 34px padding and made the card jump on the first stroke
   }
 
   function syncPalmUI() {
@@ -275,7 +275,7 @@ const HandPad = (() => {
   /* ---------- Floating Quick-Write Scratchpad (non-modal corner dock for iPad / Apple Pencil) ---------- */
   function buildDock() {
     dockEl = document.createElement('aside');
-    dockEl.className = 'hp-dock empty'; dockEl.hidden = true;
+    dockEl.className = 'hp-dock hp-empty'; dockEl.hidden = true;
     dockEl.setAttribute('aria-label', T_('เขียนเร็ว'));
     dockEl.innerHTML = `
       <div class="hp-dh">
