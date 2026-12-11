@@ -691,6 +691,13 @@ body.immersive .start-bar .btn.primary { flex: 1; }
 .q-filters { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
 .q-filters .chips { flex: 1; min-width: 0; mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); padding-right: 18px; }
 @media (max-width: 620px) { .q-filters { flex-wrap: wrap; } .q-filters .chips { flex: 1 0 100%; } .q-filters .sel { flex: 1; } }
+/* iPad / desktop: the level chips get a full row of their own and wrap instead of hiding in a narrow scroll strip
+   (next to the 3 selects they were squeezed to ~100px, so only "5 ภาษา" showed and the levels could not be tapped) */
+@media (min-width: 621px) {
+  .q-filters { flex-wrap: wrap; }
+  .q-filters .chips { flex: 1 0 100%; flex-wrap: wrap; overflow: visible; mask-image: none; -webkit-mask-image: none; padding-right: 0; }
+  .q-filters .sel { flex: 1 1 0; min-width: 0; }
+}
 .card.word-list { padding: 0; }
 .wr { display: flex; align-items: center; gap: 12px; padding: 11px 2px; border-bottom: 1px solid var(--line); }
 .wr:last-child { border-bottom: 0; }

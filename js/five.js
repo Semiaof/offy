@@ -88,7 +88,8 @@ const F5TOPIC_L1 = {
   '职场生活': ['การทำงาน', 'Work & career'],
   '文化与传统': ['วัฒนธรรมและประเพณี', 'Culture & tradition'],
   '当代社会': ['สังคมร่วมสมัย', 'Modern society'],
-  '自然与环境': ['ธรรมชาติและสิ่งแวดล้อม', 'Nature & environment']
+  '自然与环境': ['ธรรมชาติและสิ่งแวดล้อม', 'Nature & environment'],
+  '科学技术': ['วิทยาศาสตร์และเทคโนโลยี', 'Science & technology']
 };
 const f5topicName = zh => { const pair = F5TOPIC_L1[zh]; return pair ? (LANG === 'en' ? pair[1] : pair[0]) : zh; };
 
