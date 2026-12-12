@@ -215,6 +215,8 @@
       const b = $('#azBub'); b.classList.add('show'); b.style.top = y + 'px';
       b.style.right = (innerWidth - $('#azCol').getBoundingClientRect().left + 10) + 'px';
       $('b', b).textContent = big; $('small', b).textContent = small;
+      // last safety net: the bubble never outlives the finger by more than a moment
+      clearTimeout(this.bubT); this.bubT = setTimeout(() => { if (!$('#az').classList.contains('drag')) b.classList.remove('show'); }, 1200);
     }
   };
   window.LIB_AZ = AZ;
@@ -231,8 +233,17 @@
     };
     az.addEventListener('pointerdown', e => { e.preventDefault(); az.setPointerCapture(e.pointerId); az.classList.add('drag'); last = -1; pick(e); });
     az.addEventListener('pointermove', e => { if (az.classList.contains('drag')) pick(e); });
-    const end = () => { az.classList.remove('drag'); $('#azBub').classList.remove('show'); $$('#azIn b').forEach(x => x.classList.remove('hot')); AZ.track(); };
-    az.addEventListener('pointerup', end); az.addEventListener('pointercancel', end);
+    const end = () => {
+      clearTimeout(AZ.bubT); $('#azBub').classList.remove('show');
+      if (!az.classList.contains('drag')) return;
+      az.classList.remove('drag'); $$('#azIn b').forEach(x => x.classList.remove('hot')); AZ.track();
+    };
+    // iPhone Safari does not always send pointerup to the strip (the rows under the finger scroll and re-render),
+    // so any finger lift, lost capture, page change or app switch ends the drag and hides the bubble
+    az.addEventListener('pointerup', end); az.addEventListener('pointercancel', end); az.addEventListener('lostpointercapture', end);
+    ['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(t => addEventListener(t, end, { passive: true }));
+    addEventListener('hashchange', end); addEventListener('blur', end);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) end(); });
   })();
 
   /* ---------- stuck header + scroll ---------- */

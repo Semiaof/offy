@@ -367,3 +367,5 @@ html.lib-rows .wr-h small { font-size: 12px; color: var(--muted); }
   .sx-head[data-n="3"] { grid-template-columns: minmax(0, 1fr); }
   .sheet .sx-head[data-n="3"] .d-hz { font-size: clamp(40px, 16cqi, 68px); }
 }
+/* the A–Z bubble belongs to the word bank only, never left floating over another page */
+body:not(:has(#v-dict.active)) .az-bub { display: none !important; }
