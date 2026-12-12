@@ -64,16 +64,22 @@
   const h24 = () => !!S().tb24;
   let sky = null;
   const floatHour = () => st.h + st.m / 60 + st.s / 3600;
-  function setFromFloat(fh) {
-    const mins = Math.round((((fh % 24) + 24) % 24) * 60) % 1440;
-    st.h = Math.floor(mins / 60); st.m = mins % 60; st.s = 0;
+  function setFromFloat(fh, snapMin = true) {
+    const h24v = ((fh % 24) + 24) % 24;
+    if (snapMin) {
+      const mins = Math.round(h24v * 60) % 1440;
+      st.h = Math.floor(mins / 60); st.m = mins % 60; st.s = 0;
+    } else {
+      const secs = Math.floor(h24v * 3600) % 86400;
+      st.h = Math.floor(secs / 3600); st.m = Math.floor((secs % 3600) / 60); st.s = secs % 60;
+    }
   }
   function unmountSky() { if (sky) { sky.destroy(); sky = null; } }
   function flip12h(body) {
     live.stop();
     if (typeof sfx === 'function') sfx('pop');
     const target = (floatHour() + 12) % 24;
-    if (sky) sky.flyTo(target);
+    if (sky) sky.flyTo(target, true);
     else { st.h = (st.h + 12) % 24; refresh(body); }
   }
   function mountSky(body) {
@@ -88,10 +94,10 @@
         const hh = Math.floor(mins / 60), mm = mins % 60, p = period(hh);
         return `${pad(hh)}:${pad(mm)} · ${p.zh} (${en() ? p.en : p.th})`;
       },
-      onDragHour: h => { live.stop(); setFromFloat(h); refresh(body, true, false); },
-      onDragEnd: h => { setFromFloat(h); refresh(body, false, false); },
+      onDragHour: h => { live.stop(); setFromFloat(h, false); refresh(body, true, false); },
+      onDragEnd: h => { setFromFloat(h, true); refresh(body, false, false); },
       onTapBody: () => flip12h(body),
-      onFlyTick: (h, done) => { setFromFloat(h); refresh(body, !done, false); }
+      onFlyTick: (h, done) => { setFromFloat(h, done); refresh(body, !done, false); }
     });
     const glassEls = stage.querySelectorAll('.tb-clock-wrap, .tb-side-glass');
     stage.addEventListener('pointermove', e => {
@@ -105,16 +111,22 @@
     });
   }
 
-  /* ---------- clock SVG (viewBox 0..200) ---------- */
+  /* ---------- clock SVG (viewBox 0..200) · Crystal Halo bezel + Westminster Gothic hands ---------- */
   const R = 100, polar = (deg, r) => [R + r * Math.sin(deg * Math.PI / 180), R - r * Math.cos(deg * Math.PI / 180)];
   function face() {
     let t = '';
     for (let i = 0; i < 60; i++) {
-      const big = i % 5 === 0, [x1, y1] = polar(i * 6, big ? 80 : 84), [x2, y2] = polar(i * 6, 89);
+      const big = i % 5 === 0;
+      if (i % 15 === 0) continue; // cardinal 12/3/6/9 use gold diamond markers
+      const [x1, y1] = polar(i * 6, big ? 80 : 84), [x2, y2] = polar(i * 6, 89);
       t += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${big ? 'tk tk5' : 'tk'}"/>`;
     }
+    for (const deg of [0, 90, 180, 270]) {
+      const [dx, dy] = polar(deg, 85);
+      t += `<g transform="translate(${dx.toFixed(1)},${dy.toFixed(1)}) rotate(${deg})"><polygon points="0,-4.4 2.86,0 0,4.4 -2.86,0" fill="url(#tbGoldBright)" stroke="#7d5410" stroke-width="0.5"/></g>`;
+    }
     for (let i = 1; i <= 12; i++) {
-      const [x, y] = polar(i * 30, 70);
+      const [x, y] = polar(i * 30, 69);
       t += `<text x="${x}" y="${y}" class="nm">${i}</text>`;
       if (h24()) { const [a, b] = polar(i * 30, 52); t += `<text x="${a}" y="${b}" class="nm24">${i === 12 ? '0' : i + 12}</text>`; }
     }
@@ -122,19 +134,54 @@
   }
   function clockSvg() {
     const sA = st.s * 6, mA = (st.m + st.s / 60) * 6, hA = ((st.h % 12) + st.m / 60) * 30;
-    const hand = (k, a, len, w) => { const [x, y] = polar(a, len), [bx, by] = polar(a + 180, len * .16);
-      return `<line class="hd hd-${k}${st.grab === k ? ' grab' : ''}${st.hover === k ? ' hov' : ''}" x1="${bx}" y1="${by}" x2="${x}" y2="${y}" stroke-width="${w}"/>`; };
+    const cls = k => `hd hd-${k}${st.grab === k ? ' is-grab' : ''}${st.hover === k ? ' hov' : ''}`;
     return `<svg class="tb-clock" id="tbClock" viewBox="0 0 200 200" role="img" aria-label="${L('นาฬิกา ลากเข็มได้', 'Clock with draggable hands')}">
-      <circle cx="100" cy="100" r="95" class="fc"/><circle cx="100" cy="100" r="95" class="fc-ring"/>${face()}
-      ${hand('h', hA, 46, 7)}${hand('m', mA, 70, 4.5)}${hand('s', sA, 80, 1.8)}
-      <circle cx="100" cy="100" r="5" class="pin"/></svg>`;
+      <defs>
+        <linearGradient id="tbGold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#fff2b5"/><stop offset="38%" stop-color="#e3b648"/><stop offset="72%" stop-color="#a8731a"/><stop offset="100%" stop-color="#f7d87a"/>
+        </linearGradient>
+        <linearGradient id="tbGoldBright" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#fff9d8"/><stop offset="40%" stop-color="#f5cc58"/><stop offset="76%" stop-color="#c48b22"/><stop offset="100%" stop-color="#ffe99e"/>
+        </linearGradient>
+        <linearGradient id="tbIvory" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#ffffff"/><stop offset="100%" stop-color="#f6f1e2"/>
+        </linearGradient>
+        <linearGradient id="tbEbony" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#22262e"/><stop offset="100%" stop-color="#080a0f"/>
+        </linearGradient>
+      </defs>
+      <circle cx="100" cy="100" r="95" class="fc"/>
+      <g class="case-metal">
+        <circle cx="100" cy="100" r="96.5" fill="none" stroke="url(#tbGold)" stroke-width="3.2"/>
+        <circle cx="100" cy="100" r="98.2" fill="none" stroke="#855a12" stroke-width="0.6" opacity=".65"/>
+        <circle cx="100" cy="100" r="92.5" fill="none" stroke="url(#tbGoldBright)" stroke-width="0.85" opacity=".72"/>
+      </g>${face()}
+      <g class="${cls('h')}" transform="rotate(${hA} 100 100)">
+        <path fill-rule="evenodd" d="M100,112 L102,106.5 L101.6,81 L104.6,70 L100,46.5 L95.4,70 L98.4,81 L98,106.5 Z M100,60.5 L102,70 L100,76.8 L98,70 Z" fill="url(#tbIvory)" stroke="url(#tbGold)" stroke-width="0.95" stroke-linejoin="miter" stroke-miterlimit="6"/>
+        <polygon points="100,82 101.2,86 100,90 98.8,86" fill="url(#tbGold)"/>
+      </g>
+      <g class="${cls('m')}" transform="rotate(${mA} 100 100)">
+        <path fill-rule="evenodd" d="M100,116 L102.1,108.5 L101.7,56 L104.2,47.5 L100,23 L95.8,47.5 L98.3,56 L97.9,108.5 Z M100,39 L101.6,47.5 L100,52.8 L98.4,47.5 Z" fill="url(#tbEbony)" stroke="url(#tbGoldBright)" stroke-width="0.65" stroke-linejoin="miter" stroke-miterlimit="6"/>
+        <polygon points="100,57.5 101.1,62 100,66.5 98.9,62" fill="url(#tbGoldBright)"/>
+        <polygon points="100,108 101.1,111 100,114 98.9,111" fill="url(#tbGoldBright)"/>
+      </g>
+      <g class="${cls('s')}" transform="rotate(${sA} 100 100)">
+        <polygon points="100,15 101.4,21.5 100.45,20.2 100.7,113.5 99.3,113.5 99.55,20.2 98.6,21.5" fill="url(#tbGoldBright)" stroke="#7c520d" stroke-width="0.32" stroke-linejoin="miter"/>
+        <polygon points="100,113 103.2,119.5 100,126 96.8,119.5" fill="none" stroke="url(#tbGoldBright)" stroke-width="1.35" stroke-linejoin="miter"/>
+        <polygon points="100,54.5 101.8,58.8 100,63 98.2,58.8" fill="url(#tbGoldBright)" stroke="#7c520d" stroke-width="0.35"/>
+      </g>
+      <g class="pin-cap">
+        <polygon points="100,94.2 104.1,95.9 105.8,100 104.1,104.1 100,105.8 95.9,104.1 94.2,100 95.9,95.9" fill="url(#tbGold)" stroke="#7a5210" stroke-width="0.7"/>
+        <polygon points="100,96.9 103.1,100 100,103.1 96.9,100" fill="#14171e" stroke="url(#tbGoldBright)" stroke-width="0.7"/>
+        <polygon points="100,98.7 101.3,100 100,101.3 98.7,100" fill="#fff7cf"/>
+      </g></svg>`;
   }
 
   /* ---------- drag / Pencil hover on the clock ---------- */
   const angleAt = (svg, e) => { const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 200 - R, y = (e.clientY - r.top) / r.height * 200 - R;
     return { a: (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360, d: Math.hypot(x, y) }; };
   function nearest(a, d) {
-    const hands = [['s', st.s * 6, 80], ['m', (st.m + st.s / 60) * 6, 70], ['h', ((st.h % 12) + st.m / 60) * 30, 46]];
+    const hands = [['s', st.s * 6, 84], ['m', (st.m + st.s / 60) * 6, 76], ['h', ((st.h % 12) + st.m / 60) * 30, 53]];
     let best = null, bd = 1e9;
     for (const [k, ang, len] of hands) {
       const da = Math.min(Math.abs(a - ang), 360 - Math.abs(a - ang)), radial = d > len + 12 ? 999 : 0;
@@ -145,9 +192,17 @@
   }
   function setFromAngle(k, a) {
     if (k === 's') { const ns = Math.round(a / 6) % 60, ds = ns - st.s; if (ds < -30) bump('m', 1); else if (ds > 30) bump('m', -1); st.s = ns; }
-    if (k === 'm') { const nm = Math.round(a / 6) % 60, dm = nm - st.m; if (dm < -30) bump('h', 1); else if (dm > 30) bump('h', -1); st.m = nm; }
-    if (k === 'h') { const nh = Math.round(a / 30) % 12, cur = st.h % 12, dh = nh - cur; let base = st.h - cur;
-      if (dh < -6) base += 12; else if (dh > 6) base -= 12; st.h = ((base + nh) % 24 + 24) % 24; }
+    if (k === 'm') {
+      const mf = (a / 6) % 60, nm = Math.floor(mf) % 60, dm = nm - st.m;
+      if (dm < -30) bump('h', 1); else if (dm > 30) bump('h', -1);
+      st.m = nm; st.s = Math.floor((mf - Math.floor(mf)) * 60) % 60;
+    }
+    if (k === 'h') {
+      const nh = Math.round(a / 30) % 12, cur = st.h % 12, dh = nh - cur; let base = st.h - cur;
+      if (dh < -6) base += 12; else if (dh > 6) base -= 12;
+      st.h = ((base + nh) % 24 + 24) % 24;
+      st.s = Math.floor((a * 6) % 60);
+    }
   }
   function bump(k, by) {
     if (k === 'm') { st.m += by; if (st.m > 59) { st.m = 0; bump('h', 1); } if (st.m < 0) { st.m = 59; bump('h', -1); } }
@@ -155,11 +210,18 @@
   }
   function bindClock(body) {
     const svg = $('#tbClock', body); if (!svg || svg.dataset.bound) return; svg.dataset.bound = '1';
-    const end = e => { if (st.grab) { st.grab = null; try { svg.releasePointerCapture(e.pointerId); } catch (x) {} refresh(body); } };
+    const end = e => {
+      if (!st.grab) return;
+      const g = st.grab; st.grab = null;
+      if (g === 'm') { if (st.s >= 30) bump('m', 1); st.s = 0; }
+      else if (g === 'h') st.s = 0;
+      try { svg.releasePointerCapture(e.pointerId); } catch (x) {}
+      refresh(body);
+    };
     svg.addEventListener('pointerdown', e => {
       e.stopPropagation();                        // keep BookInk (Pencil notes) from treating this as ink
       const { a, d } = angleAt(svg, e), k = nearest(a, d); if (!k) return;
-      e.preventDefault(); live.stop(); st.grab = k; try { svg.setPointerCapture(e.pointerId); } catch (x) {} setFromAngle(k, a); refresh(body);
+      e.preventDefault(); live.stop(); st.grab = k; try { svg.setPointerCapture(e.pointerId); } catch (x) {} setFromAngle(k, a); refresh(body, true);
       if (typeof sfx === 'function') sfx('tap');
     });
     svg.addEventListener('pointermove', e => {
@@ -216,11 +278,11 @@
   }
   /* move the hands in place: re-creating the SVG mid-drag would drop the captured Pencil / finger pointer */
   function updateHands(svg) {
-    const set = (k, a, len) => { const el = svg.querySelector('.hd-' + k); if (!el) return;
-      const [x, y] = polar(a, len), [bx, by] = polar(a + 180, len * .16);
-      el.setAttribute('x1', bx); el.setAttribute('y1', by); el.setAttribute('x2', x); el.setAttribute('y2', y);
-      el.classList.toggle('grab', st.grab === k); el.classList.toggle('hov', st.hover === k); };
-    set('h', ((st.h % 12) + st.m / 60) * 30, 46); set('m', (st.m + st.s / 60) * 6, 70); set('s', st.s * 6, 80);
+    const set = (k, a) => { const el = svg.querySelector('.hd-' + k); if (!el) return;
+      el.setAttribute('transform', `rotate(${a} 100 100)`);
+      el.classList.toggle('is-grab', st.grab === k); el.classList.toggle('hov', st.hover === k); };
+    set('h', ((st.h % 12) + st.m / 60) * 30); set('m', (st.m + st.s / 60) * 6); set('s', st.s * 6);
+    svg.classList.toggle('is-grab', !!st.grab);
   }
   function refresh(body, light, syncSky = true) {
     const svg = $('#tbClock', body); if (svg) updateHands(svg);

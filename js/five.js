@@ -12,8 +12,11 @@
    - the word panel: 3 tabs — ความหมาย · ตัวอักษร (stroke order, radical, structure, 六书 …) · ข้ามภาษา
    ===================================================================== */
 
+/** Vietnamese / Japanese are shown only when the app is unlocked (js/gate.js) */
+function f5vj() { return typeof Gate === 'undefined' || Gate.open; }
 const FIVE = (() => {
   const D = window.OFFY_DATA || { words: [], chars: {}, labels: {}, packs: {} };
+  if (typeof Gate !== 'undefined') Gate.trimFive(D);              // locked: HSK 1–4 only (js/gate.js)
   const metaMap = new Map(D.words.filter(w => w.app).map(w => [w.app, w]));
   const fullMap = new Map(D.words.filter(w => w.app && w.senses).map(w => [w.app, w]));
   const CH = D.chars || (D.chars = {});
@@ -42,8 +45,8 @@ const FIVE = (() => {
   };
   return {
     D, byApp: fullMap, metaMap, CH, loaded, ensurePack,
-    L5: ['th', 'en', 'zh', 'vi', 'ja'],
-    SHOW: ['th', 'en', 'vi', 'ja'],                                  // Chinese is the core, always on
+    L5: f5vj() ? ['th', 'en', 'zh', 'vi', 'ja'] : ['th', 'en', 'zh'],
+    SHOW: f5vj() ? ['th', 'en', 'vi', 'ja'] : ['th', 'en'],                                 // Chinese is the core, always on
     NAME: { th: 'ไทย', en: 'English', zh: '中文', vi: 'Tiếng Việt', ja: '日本語' },
     SHORT: { th: 'TH', en: 'EN', zh: '中', vi: 'VI', ja: 'JA' },
     HL: { th: 'th', en: 'en', zh: 'zh-Hans', vi: 'vi', ja: 'ja' },
@@ -383,10 +386,10 @@ function f5chars(f) {
         ${fact('ส่วนบอกความหมาย / เสียง', ch.sem || ch.pho ? `${ch.sem ? `<span class="f-pp"><small>${T('บอกความหมาย')}</small><b lang="zh-Hans">${esc(ch.sem)}</b></span>` : ''}${ch.pho ? `<span class="f-pp"><small>${T('บอกเสียง')}</small><b lang="zh-Hans">${esc(ch.pho)}</b></span>` : ''}` : '')}
       </dl><dl class="f-facts f-facts2">
         ${fact('ตัวเต็ม', ch.tw.length ? `<span class="f-big" lang="zh-Hant">${esc(ch.tw.join(' '))}</span>${ch.tw.length === 1 && ch.tw[0] === c ? ` <small>${T('เหมือนตัวย่อ')}</small>` : ''}` : '')}
-        ${fact('อ่านแบบ Hán Việt', ch.hv ? `<span lang="vi">${esc(ch.hv)}</span>` : '')}
-        ${fact('รูปในภาษาญี่ปุ่น', ch.jp ? `<span class="f-big" lang="ja">${esc(ch.jp)}</span>${ch.jp === c ? ` <small>${T('เหมือนตัวย่อ')}</small>` : ''}` : '')}
-        ${fact('อนโยมิ (音読み)', ch.on.length ? `<span lang="ja">${esc(ch.on.join('、'))}</span>` : '')}
-        ${fact('คุนโยมิ (訓読み)', ch.kun.length ? `<span lang="ja">${ch.kun.map(f5kun).join('、')}</span>` : '')}
+        ${fact('อ่านแบบ Hán Việt', f5vj() && ch.hv ? `<span lang="vi">${esc(ch.hv)}</span>` : '')}
+        ${fact('รูปในภาษาญี่ปุ่น', f5vj() && ch.jp ? `<span class="f-big" lang="ja">${esc(ch.jp)}</span>${ch.jp === c ? ` <small>${T('เหมือนตัวย่อ')}</small>` : ''}` : '')}
+        ${fact('อนโยมิ (音読み)', f5vj() && ch.on.length ? `<span lang="ja">${esc(ch.on.join('、'))}</span>` : '')}
+        ${fact('คุนโยมิ (訓読み)', f5vj() && ch.kun.length ? `<span lang="ja">${ch.kun.map(f5kun).join('、')}</span>` : '')}
       </dl>
       ${others.length ? `<p class="f-also">${T('มีในคำ')} ${others.map(x => `<button data-open5="${esc(x.app)}" lang="zh-Hans">${esc(x.zh)}</button>`).join('')}</p>` : ''}</div>
     </section>`;
@@ -410,7 +413,8 @@ function f5neighbours(id) {
   return { i, n: ids.length, prev: ids[i - 1], next: ids[i + 1] };
 }
 function f5word(f, id) {
-  const nb = f5neighbours(id), tabs = [['mean', 'ความหมาย', f.senses.length], ['char', 'ตัวอักษร', f.chars.length], ['cross', 'ข้ามภาษา', f5crossN(f)]];
+  const nb = f5neighbours(id), tabs = [['mean', 'ความหมาย', f.senses.length], ['char', 'ตัวอักษร', f.chars.length]].concat(f5vj() ? [['cross', 'ข้ามภาษา', f5crossN(f)]] : []);
+  if (!f5vj() && F5UI.tab === 'cross') F5UI.tab = 'mean';
   return `<div class="f-nav"><button class="ibtn sm" data-go5="${esc(nb.prev || '')}" ${nb.prev ? '' : 'disabled'} aria-label="${T('คำก่อนหน้า')}">${ic('chev-l')}</button>
       <span>${nb.i + 1} / ${nb.n}</span><button class="ibtn sm" data-go5="${esc(nb.next || '')}" ${nb.next ? '' : 'disabled'} aria-label="${T('คำถัดไป')}">${ic('chev-r')}</button></div>
     <div class="f-tabs" role="tablist">${tabs.map(([k, n, c]) => `<button role="tab" aria-selected="${F5UI.tab === k}" data-tab5="${k}">${T(n)}${c ? `<small>${c}</small>` : ''}</button>`).join('')}</div>

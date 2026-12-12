@@ -636,10 +636,12 @@ const DigiSky = (() => {
     function sStep(dt) {
       if (!sanim) return false;
       const e = Math.sin(thSun(sclock));
-      const sp = 7.6 * (.38 + .62 * clamp(Math.abs(e) / .35)) * Math.min(1, .25 + (sclock - sanim.from) / 1.1) * Math.min(1, .16 + (sanim.to - sclock) / 1.5);
-      sclock = Math.min(sanim.to, sclock + (dt / 1000) * sp);
+      const done = Math.abs(sclock - sanim.from), rem = Math.abs(sanim.to - sclock);
+      const sp = 7.6 * (.38 + .62 * clamp(Math.abs(e) / .35)) * Math.min(1, .25 + done / 1.1) * Math.min(1, .16 + rem / 1.5);
+      const step = (dt / 1000) * sp;
+      sclock = sanim.dir > 0 ? Math.min(sanim.to, sclock + step) : Math.max(sanim.to, sclock - step);
       if (opts.onFlyTick) opts.onFlyTick(hour(sclock), false);
-      if (sclock >= sanim.to) {
+      if ((sanim.dir > 0 && sclock >= sanim.to) || (sanim.dir < 0 && sclock <= sanim.to)) {
         const target = hour(sanim.to); sanim = null; sclock = target;
         if (opts.onFlyTick) opts.onFlyTick(target, true);
       }
@@ -751,12 +753,15 @@ const DigiSky = (() => {
 
     return {
       setHour(h) { if (dead) return; sanim = null; sclock = hour(h); sDraw(performance.now()); sKick(); },
-      flyTo(h) {
+      flyTo(h, forwardOnly = false) {
         if (dead) return;
-        const base = sanim ? sanim.to : sclock, gap = mod(h - hour(base), 24);
-        if (gap < .02 && !sanim) { sclock = hour(h); if (opts.onFlyTick) opts.onFlyTick(sclock, true); sDraw(performance.now()); return; }
+        const cur = hour(sclock);
+        let gap = forwardOnly ? mod(h - cur, 24) : mod(h - cur + 12, 24) - 12;
+        if (!forwardOnly && Math.abs(gap + 12) < .01) gap = 12;
+        if (Math.abs(gap) < .01) { sclock = hour(h); sanim = null; if (opts.onFlyTick) opts.onFlyTick(sclock, true); sDraw(performance.now()); return; }
         if (still() || !sseen || document.hidden) { sclock = hour(h); sanim = null; if (opts.onFlyTick) opts.onFlyTick(sclock, true); sDraw(performance.now()); return; }
-        sanim = { from: sclock, to: base + gap };
+        sclock = cur;
+        sanim = { from: cur, to: cur + gap, dir: gap > 0 ? 1 : -1 };
         sKick();
       },
       destroy

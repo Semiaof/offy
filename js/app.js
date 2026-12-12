@@ -736,6 +736,7 @@ function boot() {
   Store.load(); buildWords(); applySettings(); TTS.init();
   Gami.ensure(); I18n.scan();
   Sheet.init(); Tip.init();
+  if (typeof Gate !== 'undefined') Gate.wire();          // friends' gate: HSK 1–4 + th/en/zh until the password
   Custom.init(); Dict.init(); StatsView.init(); Book.init(); Settings.init();
 
   // delegated navigation + a soft tap sound for ordinary controls
