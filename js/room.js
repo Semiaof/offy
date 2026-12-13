@@ -1183,7 +1183,9 @@ const Room = (() => {
   /* ---- Arena Frame & Live Scoreboard HUD ---- */
   function enterArena(initMsg) {
     const cd = $('#rmCd'); if (cd) cd.remove();
-    clearGameTimers();
+    // Only reset client UI animation/freeze timers here — never wipe Host match timers scheduled during emitSync!
+    clearTimeout(st.freezeTimer); st.freezeTimer = 0; st.frozenUntil = 0;
+    cancelAnimationFrame(st.raf); st.raf = 0;
     st.phase = 'play';
     const v = rootEl();
     v.classList.add('rm-playing', 'immersive');
