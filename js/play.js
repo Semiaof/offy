@@ -8,7 +8,7 @@
    Flashcards   phases: deal → ask → (peek) → reveal → move → … → end
    --------------------------------------------------------------------- */
 const Game = {
-  s: null, raf: 0,
+  s: null, raf: 0, ro: null,
 
   start(cfg) {
     const words = (cfg.words || []).filter(Boolean);
@@ -33,6 +33,7 @@ const Game = {
   },
   teardown() {
     cancelAnimationFrame(this.raf); this.raf = 0; TTS.stop();
+    if (this.ro) { this.ro.disconnect(); this.ro = null; }
     if (this.s) clearTimeout(this.s.auto);
     $$('#gStage .pcard').forEach(e => e.remove());
     const r = $('#gResult'); if (r) { r.hidden = true; r.innerHTML = ''; }
@@ -49,17 +50,30 @@ const Game = {
     $('#gSwipe').innerHTML = s.answer === 'self' ? `${T('ปัดซ้าย ยังไม่รู้ · ปัดขวา รู้แล้ว')}` : '';
     $('#gAnswer').innerHTML = ''; $('#gCombo').className = 'combo';
     this.updateHeader(); this._lastTimerTxt = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      const st = $('#gStage');
+      if (st) { this.ro = new ResizeObserver(() => { if (this.alive(s)) this.fit(); }); this.ro.observe(st); }
+    }
     requestAnimationFrame(() => { if (!this.alive(s)) return; this.fit(); this.loop(); this.deal(); });
   },
-  /** size the card so it never covers the two piles, on any screen */
+  /** size the card so it never covers the two piles or clips its top/bottom on any screen */
   fit() {
     const t = $('#gStage'); if (!t) return;
-    const r = t.getBoundingClientRect(); if (!r.width) return;
+    const r = t.getBoundingClientRect(); if (!r.width || !r.height) return;
     const pileW = r.width < 420 ? 52 : r.width < 720 ? 68 : 84;
     t.style.setProperty('--pw', pileW + 'px');
-    const cw = clamp(Math.min(r.width - 2 * (pileW + 28), (r.height * 0.78) / 1.42), 150, 380);
+    const maxW = Math.max(110, r.width - 2 * (pileW + 24));
+    const maxH = Math.max(110, (r.height * 0.84) / 1.42);
+    const cw = clamp(Math.min(maxW, maxH), 110, 380);
     t.style.setProperty('--cw', Math.round(cw) + 'px');
-    t.classList.toggle('compact', cw < 215);     // small cards drop the secondary example lines
+    t.classList.toggle('compact', cw < 215);     // small cards trim the secondary English example line
+    if (this.s && this.s.card) this.syncBackScroll(this.s.card);
+  },
+  syncBackScroll(card) {
+    const back = card && card.querySelector('.face.back');
+    if (!back) return;
+    const more = back.scrollHeight > back.clientHeight + 4 && (back.scrollTop + back.clientHeight < back.scrollHeight - 4);
+    back.classList.toggle('can-scroll', more);
   },
   setPile(side, n, bump = true) {
     const p = $('#pile' + side); p.querySelector('b').textContent = n;
@@ -175,11 +189,12 @@ const Game = {
     else if (s.ask === 'listen') front = `<button class="q-spk" data-say aria-label="${T('ฟังอีกครั้ง')}">${ic('vol')}</button>`;
     else front = hzFront(w.zh);
     const tap = s.answer === 'self' ? `${T('แตะการ์ดเพื่อพลิกดูคำตอบ')}` : s.ask === 'listen' ? `${T('แตะลำโพงเพื่อฟังอีกครั้ง')}` : '';
+    const longMean = ((S().showTh ? String(w.th || '').length : 0) + (S().showEn ? String(w.en || '').length : 0)) > 64;
     el.innerHTML = `<div class="flip">
       <div class="face front">${front}${tap ? `<div class="tap">${tap}</div>` : ''}</div>
-      <div class="face back"><div class="top">${lvlBadge(w.lvl)}<span class="verd" aria-live="polite"></span><button class="spk" data-say aria-label="${T('ฟังเสียง')}">${ic('vol')}</button></div>
+      <div class="face back${longMean ? ' long-mean' : ''}"><div class="top">${lvlBadge(w.lvl)}<span class="verd" aria-live="polite"></span><button class="spk" data-say aria-label="${T('ฟังเสียง')}">${ic('vol')}</button></div>
         <div class="py pyx">${esc(w.py)}</div><div class="zh">${esc(w.zh)}</div><div class="pos">${posBadge(w)}</div>
-        <div class="th lang-th">${esc(w.th)}</div><div class="en lang-en">${esc(w.en)}</div>${ex}</div>
+        <div class="th lang-th">${esc(w.th)}</div><div class="en lang-en">${esc(w.en)}</div>${ex}<div class="back-fade" aria-hidden="true"></div></div>
     </div><div class="tint"></div>`;
     return el;
   },
@@ -209,19 +224,25 @@ const Game = {
 
   /* ---------- input: tap / swipe ---------- */
   bindCard(card) {
-    let sx = 0, sy = 0, dx = 0, dragging = false, moved = false, pid = null;
-    const tint = card.querySelector('.tint');
+    let sx = 0, sy = 0, dx = 0, dragging = false, moved = false, captured = false, pid = null;
+    const tint = card.querySelector('.tint'), back = card.querySelector('.face.back');
+    const backScrollable = () => !!(back && card.classList.contains('flipped') && back.scrollHeight > back.clientHeight + 4);
     const reset = () => { card.style.transition = 'transform .45s cubic-bezier(.3,1.4,.5,1)'; card.style.transform = ''; tint.style.opacity = '0'; setTimeout(() => { card.style.transition = ''; }, 460); };
+    if (back) back.addEventListener('scroll', () => { this.holdAuto(); this.syncBackScroll(card); }, { passive: true });
     card.addEventListener('pointerdown', e => {
       if (e.target.closest('[data-say]') || !this.s || this.s.paused || !['ask', 'peek', 'reveal'].includes(this.s.phase)) return;
-      pid = e.pointerId; sx = e.clientX; sy = e.clientY; dx = 0; dragging = true; moved = false; card.style.transition = '';
-      try { card.setPointerCapture(pid); } catch (err) { }
+      pid = e.pointerId; sx = e.clientX; sy = e.clientY; dx = 0; dragging = true; moved = false; captured = false; card.style.transition = '';
+      if (!backScrollable()) { try { card.setPointerCapture(pid); captured = true; } catch (err) { } }
     });
     card.addEventListener('pointermove', e => {
       if (!dragging || e.pointerId !== pid) return;
       dx = e.clientX - sx; const dy = e.clientY - sy;
-      if (!moved && Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      moved = true;
+      if (!moved) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (backScrollable() && Math.abs(dy) > Math.abs(dx)) { dragging = false; return; }
+        moved = true;
+        if (!captured) { try { card.setPointerCapture(pid); captured = true; } catch (err) { } }
+      }
       const k = this.canSwipe() ? 1 : 0.18;
       const rx = clamp(-dy * k * 0.05, -10, 10), ry = clamp(dx * k * 0.07, -14, 14);
       card.style.transform = `perspective(900px) translate3d(${(dx * k).toFixed(1)}px,${(dy * k * 0.35).toFixed(1)}px,0) rotate(${(dx * k / 18).toFixed(2)}deg) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
@@ -262,6 +283,7 @@ const Game = {
   /* ---------- answering ---------- */
   flip(show = true, speak = true) {
     const s = this.s; s.card.classList.toggle('flipped', show); sfx('flip');
+    if (show) requestAnimationFrame(() => { if (this.alive(s) && s.card) this.syncBackScroll(s.card); });
     if (s.card.animate && !reducedMotion()) s.card.animate([{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-14px) scale(1.055)', offset: .42 }, { transform: 'translateY(0) scale(1)' }], { duration: 520, easing: 'cubic-bezier(.25,.9,.35,1)' });
     if (show && speak && S().autoSpeak) setTimeout(() => { if (this.alive(s) && s.card) speakWord(this.cur()); }, 180);
   },
@@ -306,7 +328,7 @@ const Game = {
   async fly(ok) {
     const s = this.s; s.phase = 'move'; TTS.stop(); sfx('swoosh');
     const card = s.card, table = $('#gStage').getBoundingClientRect(), pile = $(ok ? '#pileR' : '#pileL').getBoundingClientRect();
-    const cx = table.left + table.width / 2, cy = table.top + table.height * 0.45;
+    const cx = table.left + table.width / 2, cy = table.top + table.height * 0.48;
     const tx = pile.left + pile.width / 2 - cx, ty = pile.top + pile.height / 2 - cy;
     const cur = card.style.transform || 'translate(0px,0px) rotate(0deg)';
     card.style.transition = '';
@@ -348,6 +370,7 @@ const Game = {
       html = `<div class="ans-row"><button class="btn bad" data-act="no">${ic('x')}${T('จำไม่ได้')}</button><button class="btn good" data-act="yes">${ic('check')}${T('จำได้')}</button></div>`;
     } else if (s.phase === 'reveal') html = nextRow;
     box.innerHTML = html + `<div class="kbd-hint">${hint}</div>`;
+    this.fit();
   },
   onAnswerClick(e) {
     const s = this.s; if (!s || s.paused) return;
@@ -419,7 +442,7 @@ const Game = {
     for (let i = 0; i < n; i++) {
       const el = document.createElement('div'); el.className = 'pcard done';
       const r = s.results[s.results.length - n + i]; const pile = $(r.ok ? '#pileR' : '#pileL').getBoundingClientRect();
-      const fx = pile.left + pile.width / 2 - (rect.left + rect.width / 2), fy = pile.top + pile.height / 2 - (rect.top + rect.height * 0.45);
+      const fx = pile.left + pile.width / 2 - (rect.left + rect.width / 2), fy = pile.top + pile.height / 2 - (rect.top + rect.height * 0.48);
       const rot = Math.random() * 26 - 13;
       el.style.zIndex = 10 + i; el.style.transform = `translate(${(Math.random() * 18 - 9).toFixed(0)}px,${(Math.random() * 14 - 7).toFixed(0)}px) rotate(${rot.toFixed(0)}deg)`;
       if (i === n - 1) el.innerHTML = `<div class="face front" style="box-shadow:none">${hzFront(BY_ID.get(r.id)?.zh || '')}</div>`;

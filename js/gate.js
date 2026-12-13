@@ -136,6 +136,9 @@ const Gate = (() => {
         const t = performance.now(); n = t - last > TAP_GAP ? 1 : n + 1; last = t;
         if (n >= TAPS) { n = 0; this.ask(); }
       });
+      // account & sync are hidden too (css/app.css); the backup note stops pointing at a sync card that is not there
+      const note = $('#sExport')?.closest('.card')?.querySelector('.note');
+      if (note) note.textContent = L2('สำรองเป็นไฟล์ JSON เพื่อเก็บไว้ในเครื่อง (นำเข้าไฟล์สำรองจาก new offy v1–v4 ได้)', 'Back up to a JSON file kept on this device (backups from new offy v1–v4 can be imported)');
       // mini-games: no "HSK 7–9 coming soon" tile either
       const learn = VIEWS.learn.show;
       VIEWS.learn.show = a => { learn(a); $$('#lvGrid .lv.off').forEach(x => x.remove()); };
