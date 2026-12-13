@@ -162,6 +162,12 @@
   padding: 4px 10px; border-radius: 99px; background: var(--surface-3);
   font: 700 12px var(--pinyin); letter-spacing: .08em; color: var(--ink-2);
 }
+.rm-ping { color: var(--accent); font-weight: 600; }
+.rm-ping-pill {
+  padding: 4px 9px; border-radius: 99px; background: var(--accent-soft);
+  color: var(--accent-ink); font: 600 11.5px var(--ui); white-space: nowrap;
+}
+@media (max-width: 460px) { .rm-ping-pill { display: none; } }
 
 /* Live scoreboard strip */
 .rm-hud {
@@ -226,6 +232,12 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 35%, transparent);
 }
 .rm-q-opts .choice.rm-miss { border-color: var(--bad) !important; background: var(--bad-soft) !important; }
+.rm-q-opts .choice.rm-picked, .rm-rain-panel .choice.rm-picked {
+  border-color: var(--accent) !important; background: var(--accent-soft) !important;
+  transform: scale(.98);
+}
+.rm-mw.rm-tapping { transform: scale(.95); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }
+.rm-rain-field .lantern.rm-shooting .lt-body { filter: brightness(1.35); transform: scale(1.08); }
 .rm-win-tag {
   position: absolute; right: 8px; top: 6px; padding: 2px 8px; border-radius: 99px;
   color: #fff; font: 700 11px var(--ui); background: var(--pc, var(--good));

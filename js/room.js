@@ -121,7 +121,7 @@ const Room = (() => {
     // persistSession: false keeps Project #2 completely isolated from Project #1 auth/storage
     const client = sdk.createClient(url, key, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      realtime: { params: { eventsPerSecond: 10 } }
+      realtime: { params: { eventsPerSecond: 25 } }
     });
     _clientCache.set(k, client);
     return client;
@@ -283,6 +283,11 @@ const Room = (() => {
     raf: 0,
     frozenUntil: 0,
     freezeTimer: 0,
+    // Latency compensation & fair adjudication (eliminates Host 0ms advantage)
+    myRtt: 0,         // Guest's measured round-trip ms to Host
+    rtts: {},         // Host's map: guestPid -> rtt ms
+    pingTimer: 0,
+    pingBootTimer: 0,
     // Active game state (client + host)
     g: null,
     h: null           // Host-authoritative state
@@ -347,10 +352,87 @@ const Room = (() => {
     });
   }
 
-  /* ---- Emit (Host -> all + local) & Act (Any player -> Host) ---- */
+  /* ---- Emit (Host -> all + local), EmitSync (fair synchronized render), Act (Any -> Host) ---- */
+  function myHalfRtt() {
+    if (isHost() || Net.mode !== 'supa') return 0;
+    return Math.round((st.myRtt || 180) / 2);
+  }
+  function maxHalfRtt() {
+    if (Net.mode !== 'supa') return 0;
+    const guests = st.players.filter(p => p.id !== st.pid);
+    if (!guests.length) return 0;
+    let maxRtt = 0;
+    guests.forEach(p => { maxRtt = Math.max(maxRtt, st.rtts[p.id] || 180); });
+    return Math.round(maxRtt / 2);
+  }
+  /** Lead time so Host & Guests reveal questions / boards / lanterns at the exact same instant */
+  function syncLeadMs() {
+    if (st.players.length <= 1 || Net.mode !== 'supa') return 0;
+    return clamp(maxHalfRtt() + 35, 90, 360);
+  }
+  /** Optimal fairness window: waits ONLY for slower players whose click could still be in flight (0ms extra wait when slowest player arrives first!) */
+  function fairGraceFor(firstFrom) {
+    if (st.players.length <= 1 || Net.mode !== 'supa') return 0;
+    const maxH = maxHalfRtt();
+    const fromH = firstFrom === st.pid ? 0 : Math.round((st.rtts[firstFrom] || 180) / 2);
+    const gap = Math.max(0, maxH - fromH);
+    if (gap === 0) return 0;
+    return clamp(gap + 85, 130, 420);
+  }
+  /** Anti-spoof fair reaction time (ms since event became visible to everyone) */
+  function fairElapsed(from, reportedMs, eventShownAt) {
+    const rawHostElapsed = Math.max(40, Date.now() - eventShownAt);
+    const half = from === st.pid ? 0 : Math.round((st.rtts[from] || 180) / 2);
+    const est = Math.max(40, rawHostElapsed - half);
+    const rep = +reportedMs;
+    if (!Number.isFinite(rep) || rep <= 0) return est;
+    const tol = Math.max(160, Math.round(half * 0.75) + 90);
+    return Math.round(clamp(rep, Math.max(40, est - tol), rawHostElapsed + 80));
+  }
+  function compareClaims(a, b) {
+    return Math.abs(a.ms - b.ms) <= 15 ? (a.tie - b.tie) : (a.ms - b.ms);
+  }
+  function updatePingBadge() {
+    const el = $('#rmPingBadge'); if (!el) return;
+    if (Net.mode !== 'supa') { el.textContent = L('ในเครื่อง · 0 ms', 'Local · 0 ms'); return; }
+    if (isHost()) {
+      const guests = st.players.filter(p => p.id !== st.pid);
+      if (!guests.length) { el.textContent = L('โหมดแฟร์พร้อมใช้', 'Fair Sync Ready'); return; }
+      const mh = maxHalfRtt();
+      el.textContent = L(`ชดเชยดีเลย์ ~${mh} ms`, `Fair Sync ~${mh} ms`);
+    } else {
+      el.textContent = st.myRtt ? L(`ปิง ~${Math.round(st.myRtt / 2)} ms · แฟร์`, `Ping ~${Math.round(st.myRtt / 2)} ms · Fair`) : L('กำลังวัดปิง...', 'Measuring ping...');
+    }
+  }
+  function sendPing() {
+    if (!st.code || isHost() || Net.mode !== 'supa') return;
+    Net.send({ t: 'ping', c: performance.now() });
+  }
+  function startPingLoop() {
+    stopPingLoop();
+    if (Net.mode !== 'supa') return;
+    if (!isHost()) {
+      sendPing();
+      st.pingBootTimer = setTimeout(() => sendPing(), 1800);
+      st.pingTimer = setInterval(() => sendPing(), 12000);
+    }
+  }
+  function stopPingLoop() {
+    clearTimeout(st.pingBootTimer); st.pingBootTimer = 0;
+    clearInterval(st.pingTimer); st.pingTimer = 0;
+  }
+
   function emit(msg) {
     Net.send(msg);
     onMsg(msg, st.pid);
+  }
+  function emitSync(msg) {
+    const lead = syncLeadMs();
+    const out = lead > 0 ? { ...msg, _lead: lead } : msg;
+    Net.send(out);
+    if (lead > 0) later(() => onMsg(msg, st.pid), lead);
+    else onMsg(msg, st.pid);
+    return lead;
   }
   function act(msg) {
     if (isHost()) hostHandle(msg, st.pid);
@@ -374,13 +456,20 @@ const Room = (() => {
       if (!st.scores[p.id]) st.scores[p.id] = { score: 0, hits: 0, misses: 0, streak: 0 };
     });
 
-    // If Host migrated to me, take over gracefully
-    if (prevHost && prevHost !== st.hostId && st.hostId === st.pid) {
-      toast(L('คุณกลายเป็นหัวหน้าห้องแล้ว', 'You are now the room host'), { icon: 'info', ms: 2400 });
-      if (st.phase === 'play') {
-        // Host left mid-match: cleanly return everyone to lobby
-        emit({ t: 'abort', reason: L('หัวหน้าห้องออกจากเกม — กลับสู่ล็อบบี้', 'Host left — returning to lobby') });
-        return;
+    // Clean up RTT entries for departed players
+    prevIds.forEach(oldId => { if (!curIds.has(oldId)) delete st.rtts[oldId]; });
+
+    // If Host changed, update ping loop accordingly
+    if (prevHost && prevHost !== st.hostId) {
+      if (st.hostId === st.pid) {
+        stopPingLoop();
+        toast(L('คุณกลายเป็นหัวหน้าห้องแล้ว', 'You are now the room host'), { icon: 'info', ms: 2400 });
+        if (st.phase === 'play') {
+          emit({ t: 'abort', reason: L('หัวหน้าห้องออกจากเกม — กลับสู่ล็อบบี้', 'Host left — returning to lobby') });
+          return;
+        }
+      } else {
+        startPingLoop();
       }
     }
 
@@ -415,10 +504,30 @@ const Room = (() => {
     if (!msg || !msg.t) return;
     const t = msg.t;
 
-    // Guest actions routed to Host
-    if (isHost() && ['hello', 'q_ans', 'm_flip', 'r_shoot', 'r_aim'].includes(t)) {
+    // Guest actions & ping probes routed to Host
+    if (isHost() && ['hello', 'ping', 'rtt', 'q_ans', 'm_flip', 'r_shoot', 'r_aim'].includes(t)) {
       hostHandle(msg, from);
       return;
+    }
+
+    if (t === 'pong') {
+      if (msg.to === st.pid && Number.isFinite(+msg.c)) {
+        const sample = clamp(Math.round(performance.now() - +msg.c), 12, 2000);
+        st.myRtt = st.myRtt ? Math.round(st.myRtt * 0.55 + sample * 0.45) : sample;
+        Net.send({ t: 'rtt', rtt: st.myRtt });
+        updatePingBadge();
+      }
+      return;
+    }
+
+    // Synchronized render lead for Guests so Host & Guests reveal questions / boards / lanterns at the exact same millisecond
+    if (!isHost() && msg._lead > 0 && !msg._delayed) {
+      const wait = Math.max(0, Math.round(msg._lead - myHalfRtt()));
+      if (wait > 8) {
+        const copy = { ...msg, _delayed: true };
+        later(() => onMsg(copy, from), wait);
+        return;
+      }
     }
 
     if (t === 'cfg') {
@@ -485,6 +594,15 @@ const Room = (() => {
       Net.send({ t: 'cfg', cfg: st.cfg });
       return;
     }
+    if (t === 'ping') {
+      Net.send({ t: 'pong', to: from, c: msg.c });
+      return;
+    }
+    if (t === 'rtt') {
+      st.rtts[from] = clamp(+msg.rtt || 180, 12, 2000);
+      updatePingBadge();
+      return;
+    }
     if (st.phase !== 'play' || !st.h) return;
 
     if (t === 'q_ans' && st.cfg.mode === 'quiz') {
@@ -492,18 +610,37 @@ const Room = (() => {
       if (msg.idx !== h.idx || h.solved) return;
       const now = Date.now();
       if ((h.frozen[from] || 0) > now) return;
+      if (h.claims.some(c => c.u === from)) return;
       const sc = st.scores[from] || (st.scores[from] = { score: 0, hits: 0, misses: 0, streak: 0 });
       if (msg.opt === h.cur.ans) {
-        h.solved = true;
-        clearTimeout(h.qTimer);
-        const ms = Math.max(120, now - h.qStart);
-        const speedBonus = Math.round(clamp(1 - ms / h.dur, 0, 1) * 50);
-        const streakBonus = Math.min(40, sc.streak * 10);
-        const pts = 100 + speedBonus + streakBonus;
-        sc.score += pts; sc.hits++; sc.streak++;
-        emit({ t: 'q_win', idx: h.idx, u: from, opt: msg.opt, pts, ms, scores: st.scores });
-        const mid = st.matchId;
-        later(() => { if (isHost() && st.matchId === mid && st.phase === 'play') hostQuizNext(); }, 1650);
+        const ms = fairElapsed(from, msg.ms, h.qStart);
+        h.claims.push({ u: from, opt: msg.opt, ms, tie: Math.random() });
+        const curIdx = h.idx, mid = st.matchId;
+        const finalize = () => {
+          if (!isHost() || st.matchId !== mid || !st.h || st.h.idx !== curIdx || st.h.solved) return;
+          st.h.solved = true;
+          clearTimeout(st.h.qTimer);
+          clearTimeout(st.h.graceTimer);
+          st.h.claims.sort(compareClaims);
+          const win = st.h.claims[0], runner = st.h.claims[1] || null;
+          const wsc = st.scores[win.u] || (st.scores[win.u] = { score: 0, hits: 0, misses: 0, streak: 0 });
+          const speedBonus = Math.round(clamp(1 - win.ms / st.h.dur, 0, 1) * 50);
+          const streakBonus = Math.min(40, wsc.streak * 10);
+          const pts = 100 + speedBonus + streakBonus;
+          wsc.score += pts; wsc.hits++; wsc.streak++;
+          emit({
+            t: 'q_win', idx: curIdx, u: win.u, opt: win.opt, pts, ms: win.ms,
+            rival: runner ? { u: runner.u, ms: runner.ms } : null,
+            scores: st.scores
+          });
+          later(() => { if (isHost() && st.matchId === mid && st.phase === 'play') hostQuizNext(); }, 1700);
+        };
+        const grace = fairGraceFor(h.claims[0].u);
+        if (grace === 0 || h.claims.length >= st.players.length) {
+          finalize();
+        } else if (!h.graceTimer) {
+          h.graceTimer = later(finalize, grace);
+        }
       } else {
         sc.misses++; sc.streak = 0;
         h.frozen[from] = now + 1600;
@@ -519,42 +656,68 @@ const Room = (() => {
       const now = Date.now();
       if ((h.locked[from] || 0) > now) return;
       const hand = h.hands[from] || (h.hands[from] = []);
-      if (hand.length >= 2) return;
+      let inFlight = 0;
+      Object.values(h.pending).forEach(p => { if (p.claims.some(c => c.u === from)) inFlight++; });
+      if (hand.length + inFlight >= 2) return;
 
-      card.heldBy = from;
-      hand.push(i);
-      emit({ t: 'm_open', i, u: from });
+      let pend = h.pending[i];
+      if (!pend) pend = h.pending[i] = { claims: [], timer: 0 };
+      if (pend.claims.some(c => c.u === from)) return;
+      pend.claims.push({ u: from, ms: fairElapsed(from, msg.ms, h.boardAt), tie: Math.random() });
 
-      if (hand.length === 2) {
-        const [a, b] = hand;
-        const A = h.cards[a], B = h.cards[b];
-        const sc = st.scores[from] || (st.scores[from] = { score: 0, hits: 0, misses: 0, streak: 0 });
-        const ok = A.k !== B.k && (A.wIdx === B.wIdx || A.mean === B.mean);
-        if (ok) {
-          A.owner = B.owner = from;
-          A.heldBy = B.heldBy = null;
-          h.hands[from] = [];
-          h.left--;
-          const pts = 100 + Math.min(50, sc.streak * 15);
-          sc.score += pts; sc.hits++; sc.streak++;
-          emit({ t: 'm_claim', a, b, u: from, pts, scores: st.scores, left: h.left, zh: A.zh, mean: A.mean });
-          if (h.left <= 0) {
-            const mid = st.matchId;
-            later(() => { if (isHost() && st.matchId === mid && st.phase === 'play') emit({ t: 'end', scores: st.scores }); }, 1100);
+      const mid = st.matchId;
+      const resolveFlip = () => {
+        const curPend = h.pending[i];
+        delete h.pending[i];
+        if (!isHost() || st.matchId !== mid || st.phase !== 'play' || !st.h || !curPend) return;
+        if (card.owner || card.heldBy) return;
+        curPend.claims.sort(compareClaims);
+        const now2 = Date.now();
+        const winner = curPend.claims.find(c => (h.locked[c.u] || 0) <= now2 && (h.hands[c.u] || []).length < 2);
+        if (!winner) return;
+        const u = winner.u;
+        const uHand = h.hands[u] || (h.hands[u] = []);
+        card.heldBy = u;
+        uHand.push(i);
+        emit({ t: 'm_open', i, u });
+
+        if (uHand.length === 2) {
+          const [a, b] = uHand;
+          const A = h.cards[a], B = h.cards[b];
+          const sc = st.scores[u] || (st.scores[u] = { score: 0, hits: 0, misses: 0, streak: 0 });
+          const ok = A.k !== B.k && (A.wIdx === B.wIdx || A.mean === B.mean);
+          if (ok) {
+            A.owner = B.owner = u;
+            A.heldBy = B.heldBy = null;
+            h.hands[u] = [];
+            h.left--;
+            const pts = 100 + Math.min(50, sc.streak * 15);
+            sc.score += pts; sc.hits++; sc.streak++;
+            emit({ t: 'm_claim', a, b, u, pts, scores: st.scores, left: h.left, zh: A.zh, mean: A.mean });
+            if (h.left <= 0) {
+              later(() => { if (isHost() && st.matchId === mid && st.phase === 'play') emit({ t: 'end', scores: st.scores }); }, 1100);
+            }
+          } else {
+            sc.misses++; sc.streak = 0;
+            h.locked[u] = Date.now() + 820;
+            emit({ t: 'm_miss', a, b, u });
+            later(() => {
+              if (!isHost() || st.matchId !== mid || st.phase !== 'play' || !st.h) return;
+              if (h.cards[a].heldBy === u) h.cards[a].heldBy = null;
+              if (h.cards[b].heldBy === u) h.cards[b].heldBy = null;
+              h.hands[u] = [];
+              emit({ t: 'm_close', a, b, u });
+            }, 780);
           }
-        } else {
-          sc.misses++; sc.streak = 0;
-          h.locked[from] = now + 820;
-          emit({ t: 'm_miss', a, b, u: from });
-          const mid = st.matchId;
-          later(() => {
-            if (!isHost() || st.matchId !== mid || st.phase !== 'play' || !st.h) return;
-            if (h.cards[a].heldBy === from) h.cards[a].heldBy = null;
-            if (h.cards[b].heldBy === from) h.cards[b].heldBy = null;
-            h.hands[from] = [];
-            emit({ t: 'm_close', a, b, u: from });
-          }, 780);
         }
+      };
+
+      const grace = Math.min(fairGraceFor(pend.claims[0].u), 260);
+      if (grace === 0 || pend.claims.length >= st.players.length) {
+        clearTimeout(pend.timer);
+        resolveFlip();
+      } else if (!pend.timer) {
+        pend.timer = later(resolveFlip, grace);
       }
       return;
     }
@@ -568,15 +731,34 @@ const Room = (() => {
     if (t === 'r_shoot' && st.cfg.mode === 'rain') {
       const h = st.h, d = h.live.get(+msg.id);
       if (!d || d.gone) return;
-      d.gone = true;
-      clearTimeout(d.escTimer);
-      h.live.delete(d.id);
-      h.left--;
-      const sc = st.scores[from] || (st.scores[from] = { score: 0, hits: 0, misses: 0, streak: 0 });
-      const pts = (d.gold ? 200 : 100) + Math.min(50, sc.streak * 10);
-      sc.score += pts; sc.hits++; sc.streak++;
-      emit({ t: 'r_pop', id: d.id, u: from, pts, gold: d.gold, scores: st.scores, left: h.left });
-      hostRainCheckWave();
+      if (d.claims.some(c => c.u === from)) return;
+      d.claims.push({ u: from, ms: fairElapsed(from, msg.ms, d.bornAt), tie: Math.random() });
+      const mid = st.matchId;
+      const finalizeLantern = () => {
+        if (!isHost() || st.matchId !== mid || st.phase !== 'play' || !st.h || d.gone) return;
+        d.gone = true;
+        clearTimeout(d.escTimer);
+        clearTimeout(d.graceTimer);
+        h.live.delete(d.id);
+        h.left--;
+        d.claims.sort(compareClaims);
+        const win = d.claims[0], runner = d.claims[1] || null;
+        const sc = st.scores[win.u] || (st.scores[win.u] = { score: 0, hits: 0, misses: 0, streak: 0 });
+        const pts = (d.gold ? 200 : 100) + Math.min(50, sc.streak * 10);
+        sc.score += pts; sc.hits++; sc.streak++;
+        emit({
+          t: 'r_pop', id: d.id, u: win.u, pts, gold: d.gold,
+          diffMs: runner ? Math.max(10, runner.ms - win.ms) : 0,
+          scores: st.scores, left: h.left
+        });
+        hostRainCheckWave();
+      };
+      const grace = fairGraceFor(d.claims[0].u);
+      if (grace === 0 || d.claims.length >= st.players.length) {
+        finalizeLantern();
+      } else if (!d.graceTimer) {
+        d.graceTimer = later(finalizeLantern, grace);
+      }
     }
   }
 
@@ -602,37 +784,39 @@ const Room = (() => {
     const words = pickWordPool(st.cfg.src, count);
     if (words.length < 4) { toast(L('คำศัพท์ไม่พอสำหรับเล่น', 'Not enough words'), { icon: 'info' }); return; }
 
-    // 3-2-1 countdown
-    emit({ t: 'cd', mid, cfg: st.cfg, n: 3 });
+    // 3-2-1 countdown (synced across Host & Guests)
+    const cdLead = emitSync({ t: 'cd', mid, cfg: st.cfg, n: 3 });
 
     later(() => {
       if (!isHost() || st.matchId !== mid) return;
       if (mode === 'quiz') {
         const pack = makeQuestionPack(words, 'quiz');
-        st.h = { pack, idx: -1, cur: null, solved: false, qStart: 0, dur: 10000, qTimer: 0, frozen: {} };
-        emit({ t: 'start', mid, cfg: st.cfg, total: pack.length });
-        later(() => { if (isHost() && st.matchId === mid) hostQuizNext(); }, 300);
+        st.h = { pack, idx: -1, cur: null, solved: false, qStart: 0, dur: 10000, qTimer: 0, graceTimer: 0, claims: [], frozen: {} };
+        const sLead = emitSync({ t: 'start', mid, cfg: st.cfg, total: pack.length });
+        later(() => { if (isHost() && st.matchId === mid) hostQuizNext(); }, Math.max(420, sLead + 140));
       } else if (mode === 'match') {
         const pairs = words.length;
         const raw = shuffle(words.flatMap((w, wIdx) => [
           { wIdx, k: 'zh', zh: w.zh, py: w.py || '', mean: meaningText(w), text: w.zh },
           { wIdx, k: 'm', zh: w.zh, py: w.py || '', mean: meaningText(w), text: meaningText(w) }
         ]));
+        const compact = raw.map(c => [c.k, c.text, c.zh, c.py, c.mean]);
+        const sLead = emitSync({ t: 'start', mid, cfg: st.cfg, pairs, cards: compact });
         st.h = {
           cards: raw.map(c => ({ ...c, owner: null, heldBy: null })),
           hands: {},
           locked: {},
+          pending: {},
+          boardAt: Date.now() + sLead,
           left: pairs
         };
-        const compact = raw.map(c => [c.k, c.text, c.zh, c.py, c.mean]);
-        emit({ t: 'start', mid, cfg: st.cfg, pairs, cards: compact });
       } else if (mode === 'rain') {
         const pack = makeQuestionPack(words, 'rain');
         st.h = { queue: pack, nextId: 1, live: new Map(), left: pack.length, spawnTimer: 0 };
-        emit({ t: 'start', mid, cfg: st.cfg, total: pack.length });
-        later(() => { if (isHost() && st.matchId === mid) hostRainSpawn(); }, 350);
+        const sLead = emitSync({ t: 'start', mid, cfg: st.cfg, total: pack.length });
+        later(() => { if (isHost() && st.matchId === mid) hostRainSpawn(); }, Math.max(450, sLead + 150));
       }
-    }, 2400);
+    }, 2400 + cdLead);
   }
 
   function hostQuizNext() {
@@ -643,15 +827,16 @@ const Room = (() => {
       return;
     }
     const q = h.pack[h.idx];
-    h.cur = q; h.solved = false; h.qStart = Date.now(); h.frozen = {};
-    emit({ t: 'q_next', idx: h.idx, total: h.pack.length, kind: q.kind, w: q.w, opts: q.opts, dur: h.dur });
+    const lead = emitSync({ t: 'q_next', idx: h.idx, total: h.pack.length, kind: q.kind, w: q.w, opts: q.opts, dur: h.dur });
+    h.cur = q; h.solved = false; h.qStart = Date.now() + lead; h.frozen = {}; h.claims = []; h.graceTimer = 0;
     const curIdx = h.idx, mid = st.matchId;
     h.qTimer = later(() => {
       if (!isHost() || st.matchId !== mid || !st.h || st.h.idx !== curIdx || st.h.solved) return;
       st.h.solved = true;
+      clearTimeout(st.h.graceTimer);
       emit({ t: 'q_to', idx: curIdx, ans: q.ans });
       later(() => { if (isHost() && st.matchId === mid && st.phase === 'play') hostQuizNext(); }, 1650);
-    }, h.dur);
+    }, h.dur + lead + 120);
   }
 
   function hostRainSpawn() {
@@ -678,20 +863,25 @@ const Room = (() => {
       ph: Number((Math.random() * 6.28).toFixed(2)),
       amp: Math.round(5 + Math.random() * 6),
       gold,
-      gone: false
+      gone: false,
+      claims: [],
+      graceTimer: 0,
+      bornAt: 0
     };
+    const lead = emitSync({ t: 'r_spawn', d: { id: d.id, w: d.w, opts: d.opts, ans: d.ans, xPct: d.xPct, dur: d.dur, ph: d.ph, amp: d.amp, gold: d.gold } });
+    d.bornAt = Date.now() + lead;
     h.live.set(d.id, d);
-    emit({ t: 'r_spawn', d: { id: d.id, w: d.w, opts: d.opts, ans: d.ans, xPct: d.xPct, dur: d.dur, ph: d.ph, amp: d.amp, gold: d.gold } });
 
     const mid = st.matchId;
     d.escTimer = later(() => {
       if (!isHost() || st.matchId !== mid || !st.h || d.gone) return;
       d.gone = true;
+      clearTimeout(d.graceTimer);
       h.live.delete(d.id);
       h.left--;
       emit({ t: 'r_esc', id: d.id, left: h.left });
       hostRainCheckWave();
-    }, dur + 250);
+    }, dur + lead + 300);
 
     if (h.queue.length) {
       const gap = h.live.size < 2 ? 1200 : 2100;
@@ -799,6 +989,8 @@ const Room = (() => {
     st.phase = 'lobby';
     st.players = [];
     st.scores = {};
+    st.myRtt = 0;
+    st.rtts = {};
     st.hostId = wantHost ? st.pid : '';
 
     // Ensure selected word source is valid for this device
@@ -827,6 +1019,7 @@ const Room = (() => {
     }
 
     if (!wantHost) Net.send({ t: 'hello' });
+    startPingLoop();
     sfx('pop');
     if (transport === 'local') {
       toast(L(`เปิดห้อง ${st.code} แล้ว (ทดสอบ: เปิดอีกแท็บแล้วกรอกรหัส ${st.code})`, `Room ${st.code} ready — open another tab and enter ${st.code} to test!`), { icon: 'check', ms: 4200 });
@@ -886,7 +1079,7 @@ const Room = (() => {
             <div class="rm-code-val">${esc(st.code)}</div>
             <div class="rm-code-meta">
               <b>${L('รหัสห้องดวล', 'Room Code')}</b>
-              <small>${connecting ? L('กำลังเชื่อมต่อ...', 'Connecting...') : L(`ผู้เล่นในห้อง ${st.players.length} คน`, `${st.players.length} player(s) in room`)}</small>
+              <small>${connecting ? L('กำลังเชื่อมต่อ...', 'Connecting...') : L(`ผู้เล่นในห้อง ${st.players.length} คน`, `${st.players.length} player(s) in room`)} · <span id="rmPingBadge" class="rm-ping"></span></small>
             </div>
           </div>
           <div class="rm-lobby-acts">
@@ -935,6 +1128,7 @@ const Room = (() => {
       </div>`;
 
     $('#rmLeaveBtn').onclick = () => leaveRoom();
+    updatePingBadge();
     $('#rmSrvBtn').onclick = () => openServerSetup();
     $('#rmCopyCode').onclick = () => navigator.clipboard.writeText(st.code).then(() => toast(L(`คัดลอกรหัส ${st.code} แล้ว`, `Copied code ${st.code}`), { icon: 'check' }));
     $('#rmCopyLink').onclick = () => navigator.clipboard.writeText(inviteURL()).then(() => toast(L('คัดลอกลิงก์เชิญแล้ว! ส่งให้เพื่อนกดเข้าห้องได้เลย', 'Invite link copied!'), { icon: 'check' }));
@@ -1003,6 +1197,7 @@ const Room = (() => {
           <b>${esc(mInfo.name)} · ${st.cfg.src === 'ALL' ? L('สุ่มรวม', 'Mixed') : st.cfg.src === 'C' ? L('คำของฉัน', 'My words') : 'HSK ' + st.cfg.src}</b>
           <small id="rmProg">${L('เตรียมพร้อม...', 'Get ready...')}</small>
         </div>
+        <span class="rm-ping-pill" id="rmPingBadge"></span>
         <span class="rm-room-tag">${esc(st.code)}</span>
       </div>
       <div class="rm-hud" id="rmHud"></div>
@@ -1027,6 +1222,7 @@ const Room = (() => {
     };
 
     renderHUD();
+    updatePingBadge();
 
     if (st.cfg.mode === 'quiz') mountQuiz(initMsg);
     else if (st.cfg.mode === 'match') mountMatch(initMsg);
@@ -1091,7 +1287,8 @@ const Room = (() => {
 
   function quizRenderQuestion(msg) {
     const g = st.g; if (!g) return;
-    g.idx = msg.idx; g.cur = msg; g.locked = false; g.startAt = Date.now(); g.dur = msg.dur || 10000;
+    g.idx = msg.idx; g.cur = msg; g.locked = false; g.answered = false;
+    g.startAt = Date.now(); g.shownPerf = performance.now(); g.dur = msg.dur || 10000;
     clearTimeout(st.freezeTimer); st.frozenUntil = 0;
     $('#rmProg').textContent = `${L('ข้อที่', 'Q')} ${msg.idx + 1} / ${msg.total}`;
     const isZh = msg.kind === 'zh';
@@ -1112,13 +1309,19 @@ const Room = (() => {
 
   function quizPick(optIdx) {
     const g = st.g;
-    if (!g || g.locked || Date.now() < st.frozenUntil) return;
-    act({ t: 'q_ans', idx: g.idx, opt: optIdx });
+    if (!g || g.locked || g.answered || Date.now() < st.frozenUntil) return;
+    g.answered = true;
+    const ms = Math.max(50, Math.round(performance.now() - (g.shownPerf || performance.now())));
+    const btn = $(`#rmQOpts .choice[data-o="${optIdx}"]`);
+    if (btn) btn.classList.add('rm-picked');
+    sfx('tap');
+    act({ t: 'q_ans', idx: g.idx, opt: optIdx, ms });
   }
 
   function quizOnWin(msg) {
     const g = st.g; if (!g || msg.idx !== g.idx) return;
     g.locked = true;
+    $$('#rmQOpts .choice.rm-picked').forEach(b => b.classList.remove('rm-picked'));
     st.scores = msg.scores || st.scores;
     renderHUD(msg.u);
     const p = playerById(msg.u);
@@ -1128,7 +1331,13 @@ const Room = (() => {
       btn.insertAdjacentHTML('beforeend', `<span class="rm-win-tag" style="--pc:${esc(p.color)}">${esc(p.name)}</span>`);
     }
     const py = $('#rmQPy'); if (py) py.classList.add('show');
-    $('#rmQBan').innerHTML = `<span style="color:${esc(p.color)}">⚡ ${esc(p.name)}</span> ${L(`คว้าข้อนี้ใน ${(msg.ms / 1000).toFixed(1)} วิ (+${msg.pts})`, `won in ${(msg.ms / 1000).toFixed(1)}s (+${msg.pts})`)}`;
+    if (msg.rival && msg.rival.u) {
+      const rv = playerById(msg.rival.u);
+      const diff = Math.max(0.01, (msg.rival.ms - msg.ms) / 1000).toFixed(2);
+      $('#rmQBan').innerHTML = `<span style="color:${esc(p.color)}">⚡ ${esc(p.name)}</span> ${L(`เฉือนชนะ ${esc(rv.name)} แค่ ${diff} วิ! (${(msg.ms / 1000).toFixed(2)} วิ · +${msg.pts})`, `edged out ${esc(rv.name)} by ${diff}s! (${(msg.ms / 1000).toFixed(2)}s · +${msg.pts})`)}`;
+    } else {
+      $('#rmQBan').innerHTML = `<span style="color:${esc(p.color)}">⚡ ${esc(p.name)}</span> ${L(`คว้าข้อนี้ใน ${(msg.ms / 1000).toFixed(2)} วิ (+${msg.pts})`, `won in ${(msg.ms / 1000).toFixed(2)}s (+${msg.pts})`)}`;
+    }
     const board = $('#rmQBoard');
     if (msg.u === st.pid) {
       sfx('correct', 3); buzz(18);
@@ -1141,6 +1350,8 @@ const Room = (() => {
   function quizOnMiss(msg) {
     const g = st.g; if (!g || msg.idx !== g.idx) return;
     if (msg.u === st.pid) {
+      g.answered = false;
+      $$('#rmQOpts .choice.rm-picked').forEach(b => b.classList.remove('rm-picked'));
       const btn = $(`#rmQOpts .choice[data-o="${msg.opt}"]`);
       if (btn) { btn.classList.add('rm-miss'); GX.shake(btn, 7); }
       sfx('wrong'); buzz([22, 40, 22]);
@@ -1168,7 +1379,7 @@ const Room = (() => {
   function mountMatch(initMsg) {
     const cards = initMsg.cards || [];
     const pairs = initMsg.pairs || Math.floor(cards.length / 2);
-    st.g = { cards, pairs, left: pairs };
+    st.g = { cards, pairs, left: pairs, boardAt: performance.now() };
     const n = cards.length;
     const cols = n <= 12 ? (innerWidth < 520 ? 3 : 4) : 4;
     const rows = Math.ceil(n / cols);
@@ -1194,8 +1405,11 @@ const Room = (() => {
 
     $('#rmMwGrid').onclick = e => {
       const btn = e.target.closest('.rm-mw'); if (!btn) return;
-      if (btn.classList.contains('open') || btn.classList.contains('got')) return;
-      act({ t: 'm_flip', i: +btn.dataset.i });
+      if (btn.classList.contains('open') || btn.classList.contains('got') || btn.classList.contains('rm-tapping')) return;
+      btn.classList.add('rm-tapping');
+      later(() => btn.classList.remove('rm-tapping'), 650);
+      const ms = Math.max(40, Math.round(performance.now() - (st.g ? st.g.boardAt : performance.now())));
+      act({ t: 'm_flip', i: +btn.dataset.i, ms });
     };
     sfx('gather', 0);
   }
@@ -1203,6 +1417,7 @@ const Room = (() => {
   function matchOnOpen(msg) {
     const btn = $(`#rmMwGrid .rm-mw[data-i="${msg.i}"]`); if (!btn) return;
     const p = playerById(msg.u);
+    btn.classList.remove('rm-tapping');
     btn.classList.add('open', 'rm-held');
     btn.style.setProperty('--pc', p.color);
     let tag = btn.querySelector('.rm-mw-tag');
@@ -1359,9 +1574,14 @@ const Room = (() => {
     const g = st.g;
     if (!g || Date.now() < st.frozenUntil) return;
     const d = g.drops.get(g.targetId);
-    if (!d || d.gone) return;
+    if (!d || d.gone || d.shooting) return;
     if (optIdx === d.ans) {
-      act({ t: 'r_shoot', id: d.id });
+      d.shooting = true;
+      if (btn) btn.classList.add('rm-picked');
+      if (d.el) d.el.classList.add('rm-shooting');
+      later(() => { d.shooting = false; if (btn) btn.classList.remove('rm-picked'); if (d.el) d.el.classList.remove('rm-shooting'); }, 700);
+      const ms = Math.max(40, Math.round(performance.now() - d.born));
+      act({ t: 'r_shoot', id: d.id, ms });
     } else {
       if (btn) { btn.classList.add('wrong'); GX.shake(btn, 6); }
       sfx('wrong'); buzz([20, 40, 20]);
@@ -1395,7 +1615,8 @@ const Room = (() => {
         d.el.classList.add('boom');
         setTimeout(() => d.el && d.el.remove(), 480);
         GX.burst(field, x, y, { n: msg.gold ? 36 : 24, dist: msg.gold ? 130 : 95, color: msg.gold ? '#ffe47a' : p.color });
-        GX.text(field, x, y - 16, `+${msg.pts} ${p.name}`, msg.gold ? 'big' : '');
+        const diffTxt = msg.diffMs ? ` (${L('เฉือน', 'by')} ${(msg.diffMs / 1000).toFixed(2)}s)` : '';
+        GX.text(field, x, y - 16, `+${msg.pts} ${p.name}${diffTxt}`, msg.gold ? 'big' : '');
       }
       if (msg.u === st.pid) {
         sfx('correct', msg.gold ? 5 : 2); buzz(16);
@@ -1529,10 +1750,11 @@ const Room = (() => {
      LIFECYCLE, ROUTER HOOKS & KEYBOARD
      ===================================================================== */
   function leaveRoom(goBack = true) {
+    stopPingLoop();
     clearGameTimers();
     const cd = $('#rmCd'); if (cd) cd.remove();
     Net.close();
-    st.code = ''; st.phase = 'entry'; st.players = []; st.g = null; st.h = null;
+    st.code = ''; st.phase = 'entry'; st.players = []; st.myRtt = 0; st.rtts = {}; st.g = null; st.h = null;
     if (goBack) {
       if (location.hash.startsWith('#/room/')) history.replaceState(null, '', location.pathname + '#/room');
       renderView();
@@ -1540,10 +1762,11 @@ const Room = (() => {
   }
 
   function disconnect(silent = false) {
+    stopPingLoop();
     clearGameTimers();
     const cd = $('#rmCd'); if (cd) cd.remove();
     Net.close();
-    st.code = ''; st.phase = 'entry'; st.players = []; st.g = null; st.h = null;
+    st.code = ''; st.phase = 'entry'; st.players = []; st.myRtt = 0; st.rtts = {}; st.g = null; st.h = null;
     if (!silent) renderView();
   }
 
