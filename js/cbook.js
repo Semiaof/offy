@@ -24,9 +24,27 @@
   const packData = key => window.OFFY_COURSE && window.OFFY_COURSE[key];
   const packLoading = {};
 
-  /* Show VOL. 14 only on local / private network hosts (course text & audio stay local, excluded from public GitHub) */
+  /* Local auto-load flag: on localhost/file://, local data/course/*.js loads automatically.
+     On public hosts, unlocked users import .limupack course packs via Settings -> Import/Export. */
   const isLocalHost = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|::1|192\.168\.|10\.|100\.)/.test(location.hostname);
-  if (!isLocalHost) return;
+  let importedCourse = [];
+
+  async function refreshImportedCourse(redrawBook) {
+    if (typeof LimuPack === 'undefined') return [];
+    try { importedCourse = await LimuPack.list('course'); } catch (e) { importedCourse = []; }
+    if (redrawBook && Book.id === ID) draw();
+    return importedCourse;
+  }
+
+  function listCourseCatalog() {
+    const impMap = new Map(importedCourse.map(p => [p.id, p]));
+    return BOOKS_CATALOG.map(b => {
+      const imp = impMap.get(b.key);
+      if (imp) return { ...b, ready: true, source: 'idb', bytes: imp.totalBytes || 0 };
+      if (isLocalHost && b.src) return { ...b, ready: true, source: 'local', bytes: 0 };
+      return { ...b, ready: false, source: b.src ? 'need-pack' : 'soon', bytes: 0 };
+    });
+  }
 
   /* Register VOL. 15 on Library Shelf & BOOK_META */
   if (typeof SHELF !== 'undefined' && !SHELF.some(b => b.id === ID)) {
@@ -94,14 +112,39 @@
   }
 
   function ensurePack(cat) {
-    if (!cat || !cat.src) return Promise.resolve(null);
+    if (!cat) return Promise.resolve(null);
     if (packData(cat.key)) return Promise.resolve(packData(cat.key));
     if (packLoading[cat.key]) return packLoading[cat.key];
-    packLoading[cat.key] = Fx.script(cat.src)
-      .then(() => { packLoading[cat.key] = null; return packData(cat.key); })
-      .catch(() => { packLoading[cat.key] = null; return null; });
+    packLoading[cat.key] = (async () => {
+      try {
+        if (typeof LimuPack !== 'undefined') {
+          const idbData = await LimuPack.load('course', cat.key);
+          if (idbData) {
+            window.OFFY_COURSE = window.OFFY_COURSE || {};
+            window.OFFY_COURSE[cat.key] = idbData;
+            return idbData;
+          }
+        }
+        if (isLocalHost && cat.src) {
+          await Fx.script(cat.src);
+          return packData(cat.key) || null;
+        }
+        return null;
+      } catch (e) {
+        return null;
+      } finally {
+        packLoading[cat.key] = null;
+      }
+    })();
     return packLoading[cat.key];
   }
+
+  window.OFFY_COURSE_API = {
+    listCatalog: listCourseCatalog,
+    ensurePack,
+    refresh: () => refreshImportedCourse(true)
+  };
+  refreshImportedCourse(false);
 
   /* ---------- Single Active HTML5 Audio Engine ---------- */
   const aud = new Audio();
@@ -337,8 +380,11 @@
           </div>
         </div>
         <div class="cb-card" style="text-align:center;padding:28px 18px">
-          <p style="margin:0 0 12px;font-size:15px">ตอนนี้ทำ <b>ต้นแบบเต็มระบบ (เฟส 3)</b> ไว้ที่ <b>HSK 3 บทที่ 1</b> พร้อมเสียงจริงครบ 8 แทร็กครับ</p>
-          <button type="button" class="btn primary" data-cbgo-l="3:1">${ic('play')} เปิดดูต้นแบบ HSK 3 บทที่ 1 เลย</button>
+          ${cat.src && !isLocalHost
+            ? `<p style="margin:0 0 12px;font-size:15px">ยังไม่ได้นำเข้าแพ็กหนังสือเรียน <b>${esc(cat.zh)}</b> ลงในเครื่องนี้ — สามารถนำเข้าไฟล์ <code>.limupack</code> ได้ในหน้าตั้งค่าครับ</p>
+               <button type="button" class="btn primary" data-cb-settings="1">${ic('gear')} ไปตั้งค่าเพื่อนำเข้าแพ็ก .limupack</button>`
+            : `<p style="margin:0 0 12px;font-size:15px">ตอนนี้ทำ <b>ต้นแบบเต็มระบบ (เฟส 3)</b> ไว้ที่ <b>HSK 3 บทที่ 1</b> พร้อมเสียงจริงครบ 8 แทร็กครับ</p>
+               <button type="button" class="btn primary" data-cbgo-l="3:1">${ic('play')} เปิดดูต้นแบบ HSK 3 บทที่ 1 เลย</button>`}
         </div>
       </div>`;
     }
@@ -828,10 +874,14 @@
     const cat = byLv(curLv);
     const book = packData(cat.key);
 
-    if (cat.src && !book) {
+    const canLoad = (isLocalHost && cat.src) || importedCourse.some(p => p.id === cat.key);
+    if (canLoad && !book) {
       body.innerHTML = `<div class="cb"><p class="muted b5-loading">กำลังโหลดเนื้อหาหนังสือเรียน ${esc(cat.title)}…</p></div>`;
       ensurePack(cat).then(loaded => {
-        if (Book.id === ID) draw();
+        if (Book.id === ID) {
+          if (loaded) draw();
+          else body.innerHTML = renderOverview(cat, null);
+        }
       });
       return;
     }
@@ -1111,7 +1161,12 @@
       return;
     }
 
-    // 13. Tap ANY word in Dialogue / Diary / New Words / Activity chips → 5-Language Sheet!
+    // 13. Go to Settings Import/Export Hub or Tap ANY word → 5-Language Sheet!
+    if (e.target.closest('[data-cb-settings]')) {
+      if (typeof LimuPack !== 'undefined' && LimuPack.goToSettingsHub) LimuPack.goToSettingsHub();
+      else Router.go('/settings');
+      return;
+    }
     const wEl = e.target.closest('[data-cbw]');
     if (wEl) {
       openWordSheet(wEl.dataset.cbw, wEl.dataset.cbapp || null, book);

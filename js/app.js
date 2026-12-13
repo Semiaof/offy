@@ -605,15 +605,17 @@ const Settings = {
     $('#sTest').onclick = async () => { const ok = await TTS.speak('你好，欢迎来到 Library of Limu'); if (!ok && !TTS.voices.length) toast(`${T('ไม่พบเสียงภาษาจีนในเครื่องนี้')}`, { icon: 'info' }); };
     $('#sGoal').oninput = e => { s().goal = +e.target.value; $('#sGoalVal').textContent = s().goal; Store.save(); };
     Tune.init();
-    $('#sExport').onclick = () => this.exportData();
-    $('#sImport').onclick = () => $('#sImportFile').click();
-    $('#sImportFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) this.importData(f); };
+    if ($('#sExport')) $('#sExport').onclick = () => this.exportData();
+    if ($('#sImport')) $('#sImport').onclick = () => $('#sImportFile').click();
+    if ($('#sImportFile')) $('#sImportFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) this.importData(f); };
+    if (typeof LimuPack !== 'undefined' && LimuPack.bindSettings) LimuPack.bindSettings();
     $$('[data-reset]').forEach(b => b.onclick = () => this.reset(b.dataset.reset));
     if (typeof Cloud !== 'undefined') Cloud.bindContainer($('#sCloudCard'), false);
   },
   show() {
     const s = S();
     if (typeof Cloud !== 'undefined') Cloud.updateUI();
+    if (typeof LimuPack !== 'undefined' && LimuPack.renderSettingsHub) LimuPack.renderSettingsHub();
     segSet($('#sTheme'), s.theme || 'auto'); segSet($('#sLang'), s.lang || 'th'); segSet($('#sAfterOk'), String(s.afterOk)); segSet($('#sAfterBad'), String(s.afterBad)); segSet($('#sAsk'), s.ask); segSet($('#sQuiz'), s.answer); segSet($('#sTimer'), s.timer);
     $('#sPinyin').checked = s.showPinyin; $('#sTh').checked = s.showTh; $('#sEn').checked = s.showEn;
     $('#sSfx').checked = !!s.sfx; $('#sHaptic').checked = !!s.haptic; $('#sAutoSpeak').checked = !!s.autoSpeak;

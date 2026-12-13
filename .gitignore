@@ -1,5 +1,8 @@
-# Exclude local personal-study textbook audio & copyrighted course packs from Git / public web deploy
+# Exclude local personal-study textbook audio & copyrighted course/exam packs from Git / public web deploy
 audio/course/
 data/course/
+audio/exam/
+data/exam/
+*.limupack
 .DS_Store
 Thumbs.db

@@ -107,6 +107,7 @@
 <link rel="stylesheet" href="css/timebook.css?v=1.2.4">
 <link rel="stylesheet" href="css/cbook.css?v=1.0.2">
 <link rel="stylesheet" href="css/hskbook.css?v=1.0.1">
+<link rel="stylesheet" href="css/exam.css?v=2.9.8">
 <link rel="stylesheet" href="css/ibooks.css?v=6.7.0">
 <link rel="stylesheet" href="css/tree.css?v=7.4.0">
 <link rel="stylesheet" href="css/digi.css?v=12.10.0">
@@ -675,15 +676,12 @@
 
           <h3 class="st">เกี่ยวกับ</h3>
           <div class="card rows"><a class="set-row cr-link" href="#/credits"><div class="lbl"><b>แหล่งข้อมูลและเครดิต</b><small>แหล่งข้อมูลที่แอปใช้และสัญญาอนุญาต</small></div><svg class="ic"><use href="#i-chev-r"/></svg></a></div>
-          <h3 class="st">ข้อมูลของฉัน</h3>
+          <h3 class="st" id="sPackHead">นำเข้า & ส่งออก (Import / Export)</h3>
+          <div class="card" id="sPackCard"></div>
+          <input type="file" id="sImportFile" accept="application/json,.json" hidden>
+          <h3 class="st">ล้างข้อมูล</h3>
           <div class="card">
-            <p class="note">สำรองเป็นไฟล์ JSON เพื่อเก็บไว้ในเครื่อง หรือใช้ระบบซิงค์ข้ามอุปกรณ์ด้านบน (นำเข้าไฟล์สำรองจาก new offy v1–v4 ได้)</p>
             <div class="grid2">
-              <button class="btn" id="sExport"><svg class="ic"><use href="#i-down"/></svg>สำรองข้อมูล</button>
-              <button class="btn" id="sImport"><svg class="ic"><use href="#i-up"/></svg>นำเข้าข้อมูล</button>
-            </div>
-            <input type="file" id="sImportFile" accept="application/json,.json" hidden>
-            <div class="grid2" style="margin-top:10px">
               <button class="btn danger" data-reset="review">ล้างรายการทบทวน</button>
               <button class="btn danger" data-reset="stats">ล้างสถิติและดาว</button>
               <button class="btn danger" data-reset="mywords">ลบคำของฉัน</button>
@@ -721,7 +719,7 @@
 <script src="js/play.js?v=5.2.1"></script>
 <script src="js/games.js?v=8.2.0"></script>
 <script src="js/room.js?v=1.1.1"></script>
-<script src="js/app.js?v=8.0.3"></script>
+<script src="js/app.js?v=8.0.4"></script>
 <script src="js/gami.js?v=5.0.0"></script>
 <script src="js/scene.js?v=5.0.0"></script>
 <script src="js/books5.js?v=9.0.0"></script>
@@ -731,9 +729,11 @@
 <script src="js/sky.js?v=2.1.2"></script>
 <script src="js/timebook.js?v=1.2.6"></script>
 <script src="js/numbook.js?v=1.0.1"></script>
-<script src="js/cbook.js?v=1.3.1"></script>
+<script src="js/pack.js?v=2.0.0"></script>
+<script src="js/cbook.js?v=1.4.0"></script>
 <script src="js/ibooks.js?v=7.0.0"></script>
 <script src="js/hskbook.js?v=1.0.0"></script>
+<script src="js/exam.js?v=2.9.8"></script>
 <script src="js/ink.js?v=1.1.0"></script>
 <script src="js/tree.js?v=7.9.1"></script>
 <script src="js/digi.js?v=12.9.1"></script>
