@@ -122,6 +122,7 @@
 })();
 </script>
 <link rel="stylesheet" href="css/library.css?v=1.1.1">
+<link rel="stylesheet" href="css/room.css?v=1.0.1">
 </head>
 <body>
 <div id="splash" aria-hidden="true"><div class="sp-seal">文</div><div class="sp-name">Library of Limu</div></div>
@@ -284,6 +285,7 @@
       <header class="ph">
         <div class="ph-t"><p class="eyebrow">HSK 3.0 · เลือกระดับ แล้วเลือกด่านและเกม</p><h1>มินิเกม</h1></div>
       </header>
+      <div id="learnRoomBanner"></div>
       <div class="lv-grid" id="lvGrid"></div>
       <p class="fine">แต่ละระดับแบ่งเป็นด่าน ด่านละ 10 คำ · เร็ว ๆ นี้: คำศัพท์ตามบทเรียนในหนังสือ HSK และ 部首 214 ตัว</p>
     </section>
@@ -442,6 +444,9 @@
         <div class="result" id="mgResult" hidden></div>
       </div>
     </section>
+
+    <!-- ================= DUEL ROOM BETA (multiplayer) ================= -->
+    <section class="view" id="v-room"></section>
 
     <!-- ================= DICTATION ================= -->
     <section class="view immersive" id="v-dictation">
@@ -715,7 +720,8 @@
 <script src="js/cloud.js?v=5.4.0"></script>
 <script src="js/play.js?v=5.2.1"></script>
 <script src="js/games.js?v=8.2.0"></script>
-<script src="js/app.js?v=8.0.2"></script>
+<script src="js/room.js?v=1.0.1"></script>
+<script src="js/app.js?v=8.0.3"></script>
 <script src="js/gami.js?v=5.0.0"></script>
 <script src="js/scene.js?v=5.0.0"></script>
 <script src="js/books5.js?v=9.0.0"></script>
@@ -740,7 +746,7 @@
 <script src="js/five.js?v=7.5.3"></script>
 <script src="data/poly.js?v=1.0.1"></script>
 <script src="js/poly.js?v=1.0.0"></script>
-<script src="js/views.js?v=5.2.0"></script>
+<script src="js/views.js?v=5.2.1"></script>
 <script src="js/library.js?v=1.1.1"></script>
 </body>
 </html>

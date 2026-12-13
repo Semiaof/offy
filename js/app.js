@@ -671,6 +671,7 @@ const VIEWS = {
   level: { el: 'v-level', nav: 'learn', show: a => Level.show(a[0]), title: 'HSK' },
   practice: { el: 'v-practice', nav: 'practice', show: a => Custom.show(a[0]), title: `${T('ฝึกเอง')}` },
   mini: { el: 'v-mini', immersive: true, show: () => Mini.onShow(), need: () => !!Mini.s, title: 'Mini-games' },
+  room: { el: 'v-room', nav: 'learn', show: a => typeof Room !== 'undefined' && Room.show(a[0]), title: L('ห้องดวล Beta', 'Duel Room Beta') },
   play: { el: 'v-game', immersive: true, show: () => Game.onShow(), need: () => !!Game.s, title: `${T('แฟลชการ์ด')}` },
   dictation: { el: 'v-dictation', immersive: true, show: () => Dicta.onShow(), need: () => !!Dicta.s && !Dicta.s.done, title: '听写' },
   dsheet: { el: 'v-dsheet', immersive: true, show: () => DSheet.show(), need: () => !!Dicta.s && Dicta.s.done, title: `${T('ใบตรวจ')} 听写` },
@@ -728,6 +729,7 @@ Router.guard = h => {
   if (cur === '#/play' && h !== '#/play' && Game.s && Game.s.finished) { Game.teardown(); Game.s = null; }
   if (cur === '#/mini' && h !== '#/mini' && Mini.s && !Mini.s.finished) { Router.restore('#/mini'); Mini.quitAsk(); return false; }
   if (cur === '#/mini' && h !== '#/mini' && Mini.s && Mini.s.finished) { Mini.teardown(); Mini.s = null; }
+  if (cur && cur.startsWith('#/room') && !h.startsWith('#/room') && typeof Room !== 'undefined' && Room.isActive()) { Room.disconnect(true); }
   return true;
 };
 
@@ -784,6 +786,7 @@ function boot() {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (currentView === 'v-game') Game.key(e);
     else if (currentView === 'v-mini') Mini.key(e);
+    else if (currentView === 'v-room' && typeof Room !== 'undefined') Room.key(e);
     else if (currentView === 'v-dictation') Dicta.key(e);
     else if (currentView === 'v-book') Book.key(e);
     else if (e.key === '/' && currentView === 'v-dict') { e.preventDefault(); $('#qInput').focus(); }
@@ -846,6 +849,7 @@ function boot() {
     document.addEventListener('focusout', () => setTimeout(syncKbd, 120));
   }
 
+  if (typeof Room !== 'undefined') Room.init();
   Router.start();
   if (Store.migrated) setTimeout(() => toast(/^v\d$/.test(Store.migrated) ? `${T('นำความคืบหน้าจาก')} new offy ${Store.migrated} ${T('มาให้แล้ว')}` : `${T('นำความคืบหน้าจากเวอร์ชันเก่ามาให้แล้ว')}`, { icon: 'check', ms: 3600 }), 700);
   appFeel();

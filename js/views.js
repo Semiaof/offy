@@ -112,6 +112,8 @@ const Home = {
 /* ---------- LEARN: level select ---------- */
 const Learn = {
   show() {
+    const rb = $('#learnRoomBanner');
+    if (rb) rb.innerHTML = typeof Room !== 'undefined' ? Room.bannerHTML() : '';
     $('#lvGrid').innerHTML = LEVELS.map((l, i) => {
       const n = levelWords(l).length; if (!n) return '';
       const s = Stats.levelSummary(l);
