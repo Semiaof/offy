@@ -15,7 +15,7 @@
   const BOOKS_CATALOG = [
     { key: 'hsk1',  lv: '1',  title: 'HSK 1',  sub: '15 บท',  zh: '新HSK教程 1',  en: 'New HSK Course 1',  color: '#1e7ca6', lessons: 15, audio: 'ครบ 15 บท (ในเครื่อง)', src: null },
     { key: 'hsk2',  lv: '2',  title: 'HSK 2',  sub: '15 บท',  zh: '新HSK教程 2',  en: 'New HSK Course 2',  color: '#c98212', lessons: 15, audio: 'ครบ 15 บท (ในเครื่อง)', src: null },
-    { key: 'hsk3',  lv: '3',  title: 'HSK 3',  sub: '18 บท',  zh: '新HSK教程 3',  en: 'New HSK Course 3',  color: '#e6511e', lessons: 18, audio: 'ครบ 18 บท · 144 ไฟล์',  src: 'data/course/hsk3.js?v=1.0.0' },
+    { key: 'hsk3',  lv: '3',  title: 'HSK 3',  sub: '18 บท',  zh: '新HSK教程 3',  en: 'New HSK Course 3',  color: '#e6511e', lessons: 18, audio: 'ครบ 18 บท · 144 ไฟล์',  src: 'data/course/hsk3.js?v=2.0.0' },
     { key: 'hsk4a', lv: '4a', title: 'HSK 4上', sub: '10 บท',  zh: '新HSK教程 4上', en: 'New HSK Course 4A', color: '#1f5fa8', lessons: 10, audio: 'ครบ บท 1–10 · 80 ไฟล์', src: null },
     { key: 'hsk4b', lv: '4b', title: 'HSK 4下', sub: '10 บท',  zh: '新HSK教程 4下', en: 'New HSK Course 4B', color: '#23804e', lessons: 10, audio: 'ครบ บท 11–20 · 80 ไฟล์', src: null }
   ];
@@ -91,6 +91,7 @@
     if (!c.tr) c.tr = 'both';          // 'th' | 'both' | 'en' | 'off'
     if (c.listen == null) c.listen = false;
     if (c.hlNw == null) c.hlNw = true;
+    if (!c.sz) c.sz = 'md';            // 'sm' | 'md' | 'lg'
     if (!c.prog || typeof c.prog !== 'object') c.prog = {};
     return c;
   }
@@ -146,40 +147,132 @@
   };
   refreshImportedCourse(false);
 
-  /* ---------- Single Active HTML5 Audio Engine ---------- */
+  /* ---------- Single Active HTML5 Audio Engine (Full Track + Exact Sentence/Word Clips!) ---------- */
   const aud = new Audio();
   let audBar = null, audSrc = null, audSpeed = 1, audLoop = false;
+  let segEnd = null, activeClipId = null;
   const fmtSec = s => {
     if (!isFinite(s) || s < 0) return '0:00';
     const m = Math.floor(s / 60), r = Math.floor(s % 60);
     return `${m}:${r < 10 ? '0' : ''}${r}`;
   };
+  function clearPlayHighlights() {
+    const root = $('#bkBody');
+    if (!root) return;
+    $$('.is-playing', root).forEach(el => el.classList.remove('is-playing'));
+    $$('.cb-say-line.playing, .cb-nw-play.playing', root).forEach(el => {
+      el.classList.remove('playing');
+      const u = el.querySelector('use'); if (u) u.setAttribute('href', '#i-vol');
+    });
+  }
+  function syncActiveItemHighlight() {
+    const root = $('#bkBody');
+    if (!root || !audSrc || aud.paused) { clearPlayHighlights(); return; }
+    const t = aud.currentTime;
+    const btns = $$('[data-cb-clip]', root);
+    let matchedBtn = null;
+    if (activeClipId) {
+      matchedBtn = btns.find(b => b.dataset.cbClipId === activeClipId) || null;
+    }
+    if (!matchedBtn) {
+      matchedBtn = btns.find(b => {
+        if (b.dataset.cbClipSrc !== audSrc) return false;
+        const s = +b.dataset.cbStart, e = +b.dataset.cbEnd;
+        return isFinite(s) && isFinite(e) && t >= s - 0.05 && t <= e + 0.05;
+      }) || null;
+    }
+    clearPlayHighlights();
+    if (matchedBtn) {
+      matchedBtn.classList.add('playing');
+      const u = matchedBtn.querySelector('use'); if (u) u.setAttribute('href', '#i-pause');
+      const box = matchedBtn.closest('.cb-bub, .cb-diary-s, .cb-nw-row');
+      if (box) box.classList.add('is-playing');
+    }
+  }
   function syncAudioUI() {
-    if (!audBar || !audBar.isConnected) return;
-    const playBtn = audBar.querySelector('[data-cba-play]');
-    if (playBtn) {
-      const u = playBtn.querySelector('use');
-      if (u) u.setAttribute('href', aud.paused ? '#i-play' : '#i-pause');
+    if (audBar && audBar.isConnected) {
+      const playBtn = audBar.querySelector('[data-cba-play]');
+      if (playBtn) {
+        const u = playBtn.querySelector('use');
+        if (u) u.setAttribute('href', aud.paused ? '#i-play' : '#i-pause');
+      }
+      const seek = audBar.querySelector('[data-cba-seek]');
+      const tm = audBar.querySelector('[data-cba-time]');
+      if (seek && isFinite(aud.duration) && aud.duration > 0) {
+        seek.value = String(Math.round((aud.currentTime / aud.duration) * 1000));
+      }
+      if (tm) tm.textContent = `${fmtSec(aud.currentTime)} / ${fmtSec(aud.duration)}`;
     }
-    const seek = audBar.querySelector('[data-cba-seek]');
-    const tm = audBar.querySelector('[data-cba-time]');
-    if (seek && isFinite(aud.duration) && aud.duration > 0) {
-      seek.value = String(Math.round((aud.currentTime / aud.duration) * 1000));
-    }
-    if (tm) tm.textContent = `${fmtSec(aud.currentTime)} / ${fmtSec(aud.duration)}`;
+    syncActiveItemHighlight();
   }
   function stopAudio() {
     aud.pause();
-    if (audBar) { syncAudioUI(); audBar = null; }
+    segEnd = null;
+    activeClipId = null;
+    if (audBar) {
+      const playBtn = audBar.querySelector('[data-cba-play]');
+      if (playBtn) { const u = playBtn.querySelector('use'); if (u) u.setAttribute('href', '#i-play'); }
+      audBar = null;
+    }
     audSrc = null;
+    clearPlayHighlights();
   }
-  aud.addEventListener('timeupdate', syncAudioUI);
+  function playClip(src, start, end, clipId, barEl) {
+    if (!src) return;
+    // Toggle pause if tapping the exact same currently-playing clip
+    if (audSrc === src && activeClipId === clipId && !aud.paused) {
+      aud.pause();
+      segEnd = null;
+      activeClipId = null;
+      syncAudioUI();
+      return;
+    }
+    const needLoad = audSrc !== src;
+    if (audBar && audBar !== barEl) {
+      const prevBtn = audBar.querySelector('[data-cba-play]');
+      if (prevBtn) { const u = prevBtn.querySelector('use'); if (u) u.setAttribute('href', '#i-play'); }
+    }
+    audBar = barEl || $(`.cb-aud[data-cba-src="${src.replace(/"/g, '\\"')}"]`, $('#bkBody')) || null;
+    audSrc = src;
+    segEnd = isFinite(end) ? end : null;
+    activeClipId = clipId || null;
+
+    const go = () => {
+      try { aud.currentTime = Math.max(0, start || 0); } catch (e) {}
+      aud.playbackRate = audSpeed;
+      aud.play().catch(() => {});
+      if (audBar) {
+        const sb = audBar.querySelector('[data-cba-spd]'); if (sb) sb.textContent = audSpeed + 'x';
+        const lb = audBar.querySelector('[data-cba-loop]'); if (lb) lb.classList.toggle('on', audLoop);
+      }
+      syncAudioUI();
+    };
+    if (needLoad) {
+      aud.src = src;
+      aud.addEventListener('loadedmetadata', go, { once: true });
+      aud.load();
+    } else {
+      go();
+    }
+  }
+  aud.addEventListener('timeupdate', () => {
+    if (segEnd != null && aud.currentTime >= segEnd) {
+      aud.pause();
+      segEnd = null;
+      activeClipId = null;
+    }
+    syncAudioUI();
+  });
   aud.addEventListener('loadedmetadata', syncAudioUI);
   aud.addEventListener('ended', () => {
+    segEnd = null;
+    activeClipId = null;
     if (audLoop) { aud.currentTime = 0; aud.play().catch(() => {}); }
     else syncAudioUI();
   });
   aud.addEventListener('error', () => {
+    segEnd = null;
+    activeClipId = null;
     if (audBar) toast('ไม่พบไฟล์เสียงสำหรับแทร็กนี้', { icon: 'info' });
     syncAudioUI();
   });
@@ -267,6 +360,18 @@
 
   const getWord = id => (id && typeof BY_ID !== 'undefined' && BY_ID ? (typeof BY_ID.get === 'function' ? BY_ID.get(id) : BY_ID[id]) : null);
 
+  /* Find real FLTRP audio clip for a word if it appears in the active lesson's New Words */
+  function findRealWordClip(zh, book) {
+    const lesson = curLesson && book && book.lessons && book.lessons[curLesson];
+    if (!lesson) return null;
+    for (const sec of (lesson.sections || [])) {
+      if (sec.type !== 'text' || !sec.vocabAudio || !sec.newWords) continue;
+      const hit = sec.newWords.find(nw => nw.zh === zh && Array.isArray(nw.ts));
+      if (hit) return { src: sec.vocabAudio, start: hit.ts[0], end: hit.ts[1], id: `nw_${hit.num}` };
+    }
+    return null;
+  }
+
   /* Open In-Place 5-Language Sheet Popup without leaving the Lesson! */
   function openWordSheet(zh, appId, book) {
     // 1) Try full 5-language Dict.detail(appId) inside Sheet
@@ -284,6 +389,7 @@
     const ex = book && book.extraWords && book.extraWords[zh];
     if (ex) {
       sfx('tap');
+      const clip = findRealWordClip(ex.zh, book);
       const partsHtml = (ex.parts || []).map(p => {
         const b = getBaseDict().get(p);
         return b && b.app ? `<button type="button" class="chip" data-cbopen-part="${esc(b.app)}" lang="zh-Hans">${esc(p)} ▸</button>` : `<span class="chip">${esc(p)}</span>`;
@@ -294,7 +400,7 @@
             <div class="cb-exsheet-zh hz" lang="zh-Hans">${esc(ex.zh)}</div>
             <div class="cb-exsheet-py">${esc(ex.py)} <span class="cb-nw-pos">${esc(ex.pos)}</span> <span class="cb-nw-pos">HSK ${ex.lvl} · ${esc(ex.tag || 'เสริม')}</span></div>
           </div>
-          <button type="button" class="ibtn" data-cb-say="${esc(ex.zh)}" aria-label="ฟังเสียง">${ic('vol')}</button>
+          ${clip ? `<button type="button" class="ibtn" data-cb-sheet-clip="1" aria-label="ฟังเสียงจริง">${ic('vol')}</button>` : ''}
         </div>
         <div class="cb-exsheet-grid">
           <div class="cb-exsheet-row"><b>TH</b><div>${esc(ex.th)}</div></div>
@@ -303,13 +409,13 @@
           <div class="cb-exsheet-row"><b>VI</b><div>${esc(ex.vi)}</div></div>
           <div class="cb-exsheet-row"><b>JA</b><div lang="ja">${esc(ex.ja)}</div></div>
         </div>
-        ${ex.ex ? `<div class="ex-card"><div><div class="expy pyx">${esc(ex.ex.py)}</div><div class="exzh" lang="zh-Hans">${esc(ex.ex.zh)}</div><div class="lang-th">${esc(ex.ex.th)}</div></div><button type="button" class="ibtn sm" data-cb-say="${esc(ex.ex.zh)}" aria-label="ฟังประโยค">${ic('vol')}</button></div>` : ''}
+        ${ex.ex ? `<div class="ex-card"><div><div class="expy pyx">${esc(ex.ex.py)}</div><div class="exzh" lang="zh-Hans">${esc(ex.ex.zh)}</div><div class="lang-th">${esc(ex.ex.th)}</div></div></div>` : ''}
         ${partsHtml ? `<div style="margin-top:12px"><small class="muted" style="display:block;margin-bottom:6px">เปิดคำประกอบในคลัง 5 ภาษา:</small><div style="display:flex;gap:6px;flex-wrap:wrap">${partsHtml}</div></div>` : ''}
       `;
       const foot = `<button type="button" class="btn primary" data-cb-close>ปิด</button>`;
       Sheet.open(body, foot);
       $('#sheetBody').onclick = e => {
-        const s = e.target.closest('[data-cb-say]'); if (s) { TTS.speak(s.dataset.cbSay); return; }
+        if (clip && e.target.closest('[data-cb-sheet-clip]')) { playClip(clip.src, clip.start, clip.end, clip.id, null); return; }
         const p = e.target.closest('[data-cbopen-part]'); if (p && typeof Dict !== 'undefined') { Dict.detail(p.dataset.cbopenPart); }
       };
       $('#sheetFoot').onclick = e => { if (e.target.closest('[data-cb-close]')) Sheet.close(); };
@@ -318,28 +424,25 @@
     const cast = Object.values((book && book.cast) || {}).find(c => c.zh === zh || c.zh.includes(zh));
     if (cast) {
       sfx('tap');
+      const avaInner = cast.img ? `<img src="${esc(cast.img)}" alt="${esc(cast.zh)}">` : esc(cast.ch);
       const body = `
         <div class="cb-exsheet-head">
           <div style="display:flex;align-items:center;gap:12px">
-            <div class="cb-ava" style="background:${cast.bg};width:52px;height:52px;font-size:22px;border-color:${cast.bg}">${esc(cast.ch)}</div>
+            <div class="cb-ava" style="background:${cast.bg};width:56px;height:56px;font-size:22px;border-color:${cast.bg}">${avaInner}</div>
             <div>
               <div class="cb-exsheet-zh hz" style="font-size:28px" lang="zh-Hans">${esc(cast.zh)}</div>
               <div class="cb-exsheet-py">${esc(cast.py)}</div>
             </div>
           </div>
-          <button type="button" class="ibtn" data-cb-say="${esc(cast.zh)}" aria-label="ฟังเสียง">${ic('vol')}</button>
         </div>
         <div class="cb-exsheet-grid">
           <div class="cb-exsheet-row"><b>ตัวละคร</b><div><b>${esc(cast.th)}</b> (${esc(cast.en)})<br><span class="muted">${esc(cast.role)}</span></div></div>
         </div>`;
       Sheet.open(body, `<button type="button" class="btn primary" data-cb-close>ปิด</button>`);
-      $('#sheetBody').onclick = e => { const s = e.target.closest('[data-cb-say]'); if (s) TTS.speak(s.dataset.cbSay); };
       $('#sheetFoot').onclick = e => { if (e.target.closest('[data-cb-close]')) Sheet.close(); };
       return;
     }
-    // 3) Generic TTS fallback
-    TTS.speak(zh);
-    toast(`อ่านออกเสียง: ${zh}`, { icon: 'vol', ms: 1400 });
+    toast(`ยังไม่มีรายการคำ "${zh}" ในพจนานุกรม 5 ภาษา`, { icon: 'info', ms: 1600 });
   }
 
   /* Collect all app WORDS objects for a lesson to send to Flashcards / Dictation / Games */
@@ -409,7 +512,7 @@
         <div class="cb-toc-foot">
           <span>หน้า ${esc(item.page)}</span>
           ${item.ready
-            ? `<span class="cb-ready-tag">${ic('play')} พร้อมเรียน · 8 เสียงจริง${(doneU || doneA) ? ` · ✓ ${doneU}/${doneA}` : ''}</span>`
+            ? `<span class="cb-ready-tag">${ic('play')} พร้อมเรียน · 8 เสียงจริง${(doneU || doneA) ? ` · ${ic('check')} ${doneU}/${doneA}` : ''}</span>`
             : `<span>ต้นแบบ — รอยืนยันแกะต่อ</span>`}
         </div>
       </button>`;
@@ -445,6 +548,9 @@
   function trLabel(mode) {
     return { both: 'แปล: ไทย+EN', th: 'แปล: ไทย', en: 'แปล: EN', off: 'แปล: ซ่อน' }[mode] || 'แปล: ไทย+EN';
   }
+  function szLabel(sz) {
+    return { sm: 'อักษร: เล็ก', md: 'อักษร: กลาง', lg: 'อักษร: ใหญ่' }[sz] || 'อักษร: กลาง';
+  }
 
   function renderLesson(cat, book, lesson) {
     const st = cStore();
@@ -452,11 +558,11 @@
     const pKey = `${book.id}:L${lesson.n}`;
     const pr = progOf(pKey);
     const lWords = getLessonWords(lesson);
-    const rootCls = `cb${st.py ? '' : ' no-py'}${st.listen ? ' listen-only' : ''}${st.hlNw ? ' hl-nw' : ''}`;
+    const rootCls = `cb fs-${st.sz || 'md'}${st.py ? '' : ' no-py'}${st.listen ? ' listen-only' : ''}${st.hlNw ? ' hl-nw' : ''}`;
 
     const sectionsHtml = lesson.sections.map((sec, si) => {
       if (sec.type === 'text') return renderTextSection(sec, si, book, matcher);
-      if (sec.type === 'grammar') return renderGrammarSection(sec, si, matcher);
+      if (sec.type === 'grammar') return renderGrammarSection(sec, si, book, matcher);
       return '';
     }).join('');
 
@@ -468,6 +574,7 @@
         <button type="button" class="cb-ctrl${st.tr !== 'off' ? ' on' : ''}" data-cb-toggle="tr">${esc(trLabel(st.tr))}</button>
         <button type="button" class="cb-ctrl${st.listen ? ' on' : ''}" data-cb-toggle="listen">${ic('ear')} ฝึกฟังเปล่า</button>
         <button type="button" class="cb-ctrl${st.hlNw ? ' on' : ''}" data-cb-toggle="hlNw">${ic('sparkle')} ไฮไลต์คำใหม่</button>
+        <button type="button" class="cb-ctrl" data-cb-toggle="sz">${esc(szLabel(st.sz))}</button>
         <button type="button" class="cb-ctrl cb-ctrl-cta" data-cb-practice="flash">${ic('play')} ฝึกศัพท์บทนี้ (${lWords.length} คำ)</button>
       </div>
 
@@ -539,7 +646,7 @@
         </div>
         <div class="cb-wu-grid" data-cb-wugroup>
           ${m.cards.map(c => `<div class="cb-wu-pic" data-wu-ans="${c.ans}">
-            <div class="cb-wu-ico">${c.icon}</div>
+            ${c.img ? `<div class="cb-wu-thumb"><img src="${esc(c.img)}" alt="${esc(c.labelTh)}" loading="lazy"></div>` : ''}
             <div class="cb-wu-desc">${esc(c.labelTh)}<small>${esc(c.labelEn)}</small></div>
             <select class="cb-wu-sel" aria-label="เลือกคำให้ตรงกับภาพที่ ${c.id}">${optsHtml}</select>
           </div>`).join('')}
@@ -573,19 +680,26 @@
   function renderNewWordsBox(sec, wide) {
     return `<aside class="cb-nw-card${wide ? ' wide' : ''}">
       <div class="cb-nw-head">
-        <div class="cb-nw-title"><span class="hz" lang="zh-Hans">生词</span> <small>New Words</small></div>
+        <div class="cb-nw-title"><span class="hz" lang="zh-Hans">生词</span> <small>New Words · กดลำโพงฟังเสียงจริงทีละคำ</small></div>
         ${renderAudioBar(sec.vocabAudio, sec.vocabAudioLabel, true)}
       </div>
       <ul class="cb-nw-list">
-        ${sec.newWords.map(nw => `<li class="cb-nw-row" data-cbw="${esc(nw.zh)}" ${nw.app ? `data-cbapp="${esc(nw.app)}"` : ''} role="button" tabindex="0" title="แตะเพื่อเปิดพจนานุกรม 5 ภาษา">
-          <span class="cb-nw-no">${nw.num}</span>
-          <span class="cb-nw-zh hz" lang="zh-Hans">${nw.star ? `<span class="cb-nw-star" title="คำเสริมนอกหลักสูตร">${ic('star')}</span>` : ''}${esc(nw.zh)}</span>
-          <div class="cb-nw-meta">
-            <span class="cb-nw-py">${esc(nw.py)}</span><span class="cb-nw-pos">${esc(nw.pos)}</span>
-            <span class="cb-nw-gl">${esc(nw.th)}<small>${esc(nw.en)}</small></span>
-          </div>
-          <span class="cb-nw-go">5 ภาษา ▸</span>
-        </li>`).join('')}
+        ${sec.newWords.map(nw => {
+          const hasTs = Array.isArray(nw.ts) && nw.ts.length === 2 && sec.vocabAudio;
+          const playBtn = hasTs
+            ? `<button type="button" class="cb-nw-play" data-cb-clip="1" data-cb-clip-src="${esc(sec.vocabAudio)}" data-cb-start="${nw.ts[0]}" data-cb-end="${nw.ts[1]}" data-cb-clip-id="nw_${nw.num}" title="ฟังเสียงจริงคำว่า ${esc(nw.zh)}" aria-label="ฟังเสียงจริงคำว่า ${esc(nw.zh)}">${ic('vol')}</button>`
+            : '<span></span>';
+          return `<li class="cb-nw-row" data-cbw="${esc(nw.zh)}" ${nw.app ? `data-cbapp="${esc(nw.app)}"` : ''} role="button" tabindex="0" title="แตะเพื่อเปิดพจนานุกรม 5 ภาษา">
+            <span class="cb-nw-no">${nw.num}</span>
+            <span class="cb-nw-zh hz" lang="zh-Hans">${nw.star ? `<span class="cb-nw-star" title="คำเสริมนอกหลักสูตร">${ic('star')}</span>` : ''}${esc(nw.zh)}</span>
+            <div class="cb-nw-meta">
+              <span class="cb-nw-py">${esc(nw.py)}</span><span class="cb-nw-pos">${esc(nw.pos)}</span>
+              <span class="cb-nw-gl">${esc(nw.th)}<small>${esc(nw.en)}</small></span>
+            </div>
+            ${playBtn}
+            <span class="cb-nw-go">5 ภาษา ▸</span>
+          </li>`;
+        }).join('')}
       </ul>
     </aside>`;
   }
@@ -599,14 +713,20 @@
         <div class="cb-mcq-opts">
           ${q.opts.map((opt, oi) => `<button type="button" class="cb-mcq-opt" data-cb-mcq="${oi}"><b>${letters[oi]}</b> <span class="hz" lang="zh-Hans">${esc(opt)}</span></button>`).join('')}
         </div>
-        <div class="cb-mcq-why" hidden>✓ ${esc(q.whyTh)}</div>
+        <div class="cb-mcq-why" hidden>${ic('check')} ${esc(q.whyTh)}</div>
       </div>`;
     }).join('');
 
+    const sceneFig = sec.sceneImg ? `<figure class="cb-scene-fig${isDiary ? ' tall' : ''}">
+      <img src="${esc(sec.sceneImg)}" alt="${esc(sec.settingTh || sec.settingZh)}" loading="lazy">
+      <figcaption>${esc(sec.settingTh)}</figcaption>
+    </figure>` : '';
+
     let bodyHtml = '';
     if (isDiary) {
-      const sentencesHtml = sec.lines.map((ln, li) => `
-        <div class="cb-diary-s" data-cb-peek>
+      const sentencesHtml = sec.lines.map((ln, li) => {
+        const hasTs = Array.isArray(ln.ts) && ln.ts.length === 2 && sec.audio;
+        return `<div class="cb-diary-s" data-cb-peek>
           <span class="cb-peek-hint">${ic('ear')} แตะเพื่อเปิดดูประโยคที่ ${li + 1}</span>
           <div class="cb-bub-top">
             <div class="cb-bub-body">
@@ -617,25 +737,30 @@
                 <span class="cb-tr-en">${esc(ln.en)}</span>
               </div>
             </div>
-            <button type="button" class="cb-say-line" data-cb-sayline="${esc(ln.zh)}" title="อ่านออกเสียงประโยคนี้">${ic('vol')}</button>
+            ${hasTs ? `<button type="button" class="cb-say-line" data-cb-clip="1" data-cb-clip-src="${esc(sec.audio)}" data-cb-start="${ln.ts[0]}" data-cb-end="${ln.ts[1]}" data-cb-clip-id="t${sec.num}_l${li}" title="ฟังเสียงจริงประโยคนี้" aria-label="ฟังเสียงจริงประโยคที่ ${li + 1}">${ic('vol')}</button>` : ''}
           </div>
-        </div>`).join('');
-      bodyHtml = `<div class="cb-stage full">
-        <div>
-          <div class="cb-diary">${sentencesHtml}</div>
-          ${renderNewWordsBox(sec, true)}
+        </div>`;
+      }).join('');
+      bodyHtml = `<div class="cb-stage">
+        <div class="cb-diary">${sentencesHtml}</div>
+        <div class="cb-side-col">
+          ${sceneFig}
+          ${renderNewWordsBox(sec, false)}
         </div>
       </div>`;
     } else {
       const turnsHtml = sec.lines.map((ln, li) => {
         const sp = (book.cast && book.cast[ln.sp]) || { zh: ln.sp || '', bg: '#666', ch: '?' };
+        const avaInner = sp.img ? `<img src="${esc(sp.img)}" alt="${esc(sp.zh)}" loading="lazy">` : esc(sp.ch);
+        const xyAva = book.xiaoyuImg ? `<img class="cb-xiaoyu-ava" src="${esc(book.xiaoyuImg)}" alt="AI小语">` : ic('bulb');
         const tipHtml = ln.tip ? `<div class="cb-tip-wrap">
-          <button type="button" class="cb-tip-btn" data-cb-reveal="tip-${si}-${li}">${ic('bulb')} 小语助力 · ${esc(ln.tip.zh)}</button>
+          <button type="button" class="cb-tip-btn" data-cb-reveal="tip-${si}-${li}">${xyAva} 小语助力 · ${esc(ln.tip.zh)}</button>
           <div class="cb-tip-box" id="tip-${si}-${li}" hidden>${esc(ln.tip.th)}</div>
         </div>` : '';
+        const hasTs = Array.isArray(ln.ts) && ln.ts.length === 2 && sec.audio;
         return `<div class="cb-turn">
           <div class="cb-ava-col">
-            <div class="cb-ava" style="background:${sp.bg}" data-cbw="${esc(sp.zh)}" role="button" tabindex="0" title="${esc(sp.th)} (${esc(sp.role)})">${esc(sp.ch)}</div>
+            <div class="cb-ava" style="${sp.img ? '' : `background:${sp.bg}`}" data-cbw="${esc(sp.zh)}" role="button" tabindex="0" title="${esc(sp.th)} (${esc(sp.role)})">${avaInner}</div>
             <span class="cb-ava-name hz" lang="zh-Hans">${esc(sp.zh)}</span>
           </div>
           <div class="cb-bub" data-cb-peek>
@@ -650,14 +775,17 @@
                 </div>
                 ${tipHtml}
               </div>
-              <button type="button" class="cb-say-line" data-cb-sayline="${esc(ln.zh)}" title="อ่านออกเสียงบรรทัดนี้">${ic('vol')}</button>
+              ${hasTs ? `<button type="button" class="cb-say-line" data-cb-clip="1" data-cb-clip-src="${esc(sec.audio)}" data-cb-start="${ln.ts[0]}" data-cb-end="${ln.ts[1]}" data-cb-clip-id="t${sec.num}_l${li}" title="ฟังเสียงจริงบรรทัดนี้" aria-label="ฟังเสียงจริงบรรทัดที่ ${li + 1}">${ic('vol')}</button>` : ''}
             </div>
           </div>
         </div>`;
       }).join('');
       bodyHtml = `<div class="cb-stage">
         <div class="cb-bubbles">${turnsHtml}</div>
-        ${renderNewWordsBox(sec, false)}
+        <div class="cb-side-col">
+          ${sceneFig}
+          ${renderNewWordsBox(sec, false)}
+        </div>
       </div>`;
     }
 
@@ -703,7 +831,7 @@
     </section>`;
   }
 
-  function renderGrammarSection(sec, si, matcher) {
+  function renderGrammarSection(sec, si, book, matcher) {
     const bridges = (sec.gids || []).map(gid => `<a class="cb-bridge-btn" href="#/book/grammar/${esc(gid)}">
       ${ic('book')} เจาะลึกใน Grammar Book · <span>${esc(gid)}</span> ${ic('arrow-r')}
     </a>`).join('');
@@ -722,9 +850,10 @@
       </div>`).join('')}
     </div>` : '';
 
+    const xyBadge = book && book.xiaoyuImg ? `<img class="cb-xiaoyu-ava" src="${esc(book.xiaoyuImg)}" alt="AI小语">` : ic('grad');
     return `<section class="cb-sec" id="cb-gram-${sec.num}">
       <div class="cb-ribbon">
-        <span class="cb-rib-zh hz" lang="zh-Hans">${ic('grad')} 小语讲堂</span>
+        <span class="cb-rib-zh hz" lang="zh-Hans">${xyBadge} 小语讲堂</span>
         <span class="cb-rib-en">Xiaoyu's Classroom · จุดไวยากรณ์ที่ ${sec.num}</span>
         <span class="cb-rib-pg">p.${esc(sec.page)}</span>
       </div>
@@ -750,7 +879,6 @@
                 <span class="cb-tr-en">${esc(ex.en)}</span>
               </div>
             </div>
-            <button type="button" class="cb-say-line" data-cb-sayline="${esc(ex.zh)}" title="ฟังเสียงตัวอย่าง">${ic('vol')}</button>
           </li>`).join('')}
         </ul>
         ${drillsHtml}
@@ -785,9 +913,12 @@
       <h4 class="cb-subh"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">用本课新学的词语和语言点描述图片。</span> <small>เติมบทสนทนาตามภาพด้วยคำศัพท์และไวยากรณ์บทนี้</small></h4>
       <div class="cb-pd-grid">
         ${ex.pictureDialogues.map(pd => `<div class="cb-pd-card">
-          <div class="cb-pd-scene">${esc(pd.scene)}</div>
-          ${pd.lines.map(l => `<div class="cb-pd-line"><b>${l.sp}:</b><span class="hz" lang="zh-Hans">${esc(l.text)}</span>${l.ans ? `<span class="cb-pd-ans" data-pd-ans hidden>${ic('bulb')} ${esc(l.ans)}</span>` : ''}</div>`).join('')}
-          <button type="button" class="cb-reveal-btn" data-cb-pdtog>ดูแนวคำตอบบทสนทนานี้</button>
+          ${pd.img ? `<img class="cb-pd-img" src="${esc(pd.img)}" alt="${esc(pd.scene)}" loading="lazy">` : ''}
+          <div class="cb-pd-body">
+            <div class="cb-pd-scene">${esc(pd.scene)}</div>
+            ${pd.lines.map(l => `<div class="cb-pd-line"><b>${l.sp}:</b><span class="hz" lang="zh-Hans">${esc(l.text)}</span>${l.ans ? `<span class="cb-pd-ans" data-pd-ans hidden>${ic('bulb')} ${esc(l.ans)}</span>` : ''}</div>`).join('')}
+            <button type="button" class="cb-reveal-btn" data-cb-pdtog>ดูแนวคำตอบบทสนทนานี้</button>
+          </div>
         </div>`).join('')}
       </div>
     </div>`;
@@ -843,8 +974,8 @@
           <tbody>
             ${lesson.selfCheck.map(it => `<tr>
               <td><b class="hz" lang="zh-Hans">${esc(it.zh)}</b><br><small class="muted">${esc(it.th)}</small></td>
-              <td class="c"><button type="button" class="cb-sc-chk${pr.u && pr.u[it.id] ? ' on' : ''}" data-cb-sc="u:${it.id}" aria-label="เข้าใจ">✓</button></td>
-              <td class="c"><button type="button" class="cb-sc-chk${pr.a && pr.a[it.id] ? ' on' : ''}" data-cb-sc="a:${it.id}" aria-label="ใช้เป็น">✓</button></td>
+              <td class="c"><button type="button" class="cb-sc-chk${pr.u && pr.u[it.id] ? ' on' : ''}" data-cb-sc="u:${it.id}" aria-label="เข้าใจ">${ic('check')}</button></td>
+              <td class="c"><button type="button" class="cb-sc-chk${pr.a && pr.a[it.id] ? ' on' : ''}" data-cb-sc="a:${it.id}" aria-label="ใช้เป็น">${ic('check')}</button></td>
             </tr>`).join('')}
           </tbody>
         </table>
@@ -888,13 +1019,13 @@
 
     if (curLesson && book && book.lessons && book.lessons[curLesson]) {
       const lesson = book.lessons[curLesson];
-      $('#bkVol').textContent = `VOL. 14 · ${book.titleZh} · Lesson ${lesson.n}`;
+      $('#bkVol').textContent = `VOL. 15 · ${book.titleZh} · Lesson ${lesson.n}`;
       $('#bkTitle').innerHTML = `<span class="hz" lang="zh-Hans">${esc(lesson.titleZh)}</span>`;
       $('#bkToc').hidden = false;
       body.innerHTML = renderLesson(cat, book, lesson);
     } else {
       curLesson = null;
-      $('#bkVol').textContent = `VOL. 14 · Course 3.0 · ${cat.title}`;
+      $('#bkVol').textContent = `VOL. 15 · Course 3.0 · ${cat.title}`;
       $('#bkTitle').innerHTML = `<span class="hz" lang="zh-Hans">${esc(cat.zh)}</span> ${esc(cat.title)}`;
       $('#bkToc').hidden = true;
       body.innerHTML = renderOverview(cat, book);
@@ -948,6 +1079,8 @@
     if (audEl) {
       const src = audEl.dataset.cbaSrc;
       if (e.target.closest('[data-cba-play]')) {
+        segEnd = null;
+        activeClipId = null;
         if (audSrc === src && audBar === audEl) {
           if (aud.paused) aud.play().catch(() => {}); else aud.pause();
         } else {
@@ -956,7 +1089,6 @@
           aud.src = src;
           aud.playbackRate = audSpeed;
           aud.play().catch(() => {});
-          // sync speed/loop labels on newly active bar
           const sb = audEl.querySelector('[data-cba-spd]'); if (sb) sb.textContent = audSpeed + 'x';
           const lb = audEl.querySelector('[data-cba-loop]'); if (lb) lb.classList.toggle('on', audLoop);
         }
@@ -1018,6 +1150,15 @@
         st.hlNw = !st.hlNw; saveState(); sfx(st.hlNw ? 'on' : 'off');
         if (root) root.classList.toggle('hl-nw', st.hlNw);
         tog.classList.toggle('on', st.hlNw);
+      } else if (k === 'sz') {
+        const order = ['sm', 'md', 'lg'];
+        st.sz = order[(order.indexOf(st.sz || 'md') + 1) % order.length];
+        saveState(); sfx('tap');
+        if (root) {
+          root.classList.remove('fs-sm', 'fs-md', 'fs-lg');
+          root.classList.add(`fs-${st.sz}`);
+        }
+        tog.textContent = szLabel(st.sz);
       }
       return;
     }
@@ -1039,9 +1180,19 @@
       return;
     }
 
-    // 5. Per-line TTS speaker
-    const sayLine = e.target.closest('[data-cb-sayline]');
-    if (sayLine) { TTS.speak(sayLine.dataset.cbSayline); return; }
+    // 5. Real FLTRP MP3 Clip Playback (Per-Line Dialogue/Diary & Per-Word 生词 New Words — Zero AI TTS!)
+    const clipBtn = e.target.closest('[data-cb-clip]');
+    if (clipBtn) {
+      e.stopPropagation();
+      const src = clipBtn.dataset.cbClipSrc;
+      const start = parseFloat(clipBtn.dataset.cbStart);
+      const end = parseFloat(clipBtn.dataset.cbEnd);
+      const cid = clipBtn.dataset.cbClipId || '';
+      const secEl = clipBtn.closest('.cb-nw-card, .cb-sec');
+      const barEl = secEl ? $(`.cb-aud[data-cba-src="${src.replace(/"/g, '\\"')}"]`, secEl) : null;
+      playClip(src, start, end, cid, barEl);
+      return;
+    }
 
     // 6. Listening-only peek click on blurred bubble/diary sentence
     const peekEl = e.target.closest('[data-cb-peek]');
@@ -1179,6 +1330,8 @@
     if (e.target.matches('[data-cba-seek]')) {
       const audEl = e.target.closest('.cb-aud');
       if (audBar === audEl && isFinite(aud.duration) && aud.duration > 0) {
+        segEnd = null;
+        activeClipId = null;
         aud.currentTime = (Number(e.target.value) / 1000) * aud.duration;
         syncAudioUI();
       }
