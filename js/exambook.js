@@ -100,27 +100,62 @@
     return map;
   }
 
-  function tokenizeZh(text) {
+  function isHanziCode(ch) { return ch >= 0x4e00 && ch <= 0x9fff; }
+  function isThaiCode(ch)  { return ch >= 0x0e00 && ch <= 0x0e7f; }
+
+  /** Render Chinese text with interlinear <ruby> Pinyin DIRECTLY ABOVE every Hanzi character,
+      uniform var(--hz) font for ALL Hanzi (even single chars not in dict!), clean var(--ui) for Thai runs,
+      and longest-match clickable tokens for the 5-language Dictionary Sheet! */
+  function tokenizeZh(text, withRuby = true, clickable = true) {
     if (!text) return '';
     const s = String(text);
-    const dict = getDictMap();
-    if (!dict.size) return esc(s).replace(/\n/g, '<br>');
+    const dict = clickable ? getDictMap() : null;
+    const D = window.OFFY_DECODE;
+    const syls = (withRuby && D && D.ruby && D.ruby[s]) ? D.ruby[s].split(' ') : null;
+    let hi = 0;
+
+    const renderHanziRun = str => {
+      let buf = '';
+      for (let k = 0; k < str.length; k++) {
+        const c = str[k];
+        const py = syls && hi < syls.length ? syls[hi++] : '';
+        if (py) {
+          buf += `<ruby class="dc-rb"><rb class="hz" lang="zh-Hans">${esc(c)}</rb><rt class="dc-py">${esc(py)}</rt></ruby>`;
+        } else {
+          buf += `<span class="hz" lang="zh-Hans">${esc(c)}</span>`;
+        }
+      }
+      return buf;
+    };
+
     let out = '', i = 0;
     while (i < s.length) {
       if (s[i] === '\n') { out += '<br>'; i++; continue; }
       const ch = s.charCodeAt(i);
-      if (ch >= 0x4e00 && ch <= 0x9fff) {
+      if (isHanziCode(ch)) {
         let hit = null, hitLen = 0;
-        for (let len = Math.min(4, s.length - i); len >= 1; len--) {
-          const sub = s.slice(i, i + len);
-          if (dict.has(sub)) { hit = dict.get(sub); hitLen = len; break; }
+        if (dict && dict.size) {
+          for (let len = Math.min(4, s.length - i); len >= 1; len--) {
+            const sub = s.slice(i, i + len);
+            if (dict.has(sub)) { hit = dict.get(sub); hitLen = len; break; }
+          }
         }
         if (hit) {
           const w = s.slice(i, i + hitLen);
-          out += `<span class="dc-tok hz" lang="zh-Hans" data-dcw="${esc(w)}" data-dcapp="${esc(hit.app)}">${esc(w)}</span>`;
+          out += `<span class="dc-tok" data-dcw="${esc(w)}" data-dcapp="${esc(hit.app)}">${renderHanziRun(w)}</span>`;
           i += hitLen;
           continue;
         }
+        out += renderHanziRun(s[i]);
+        i++;
+        continue;
+      }
+      if (isThaiCode(ch)) {
+        let j = i;
+        while (j < s.length && (isThaiCode(s.charCodeAt(j)) || s[j] === ' ')) j++;
+        out += `<span class="dc-th-run">${esc(s.slice(i, j))}</span>`;
+        i = j;
+        continue;
       }
       out += esc(s[i]);
       i++;
@@ -348,7 +383,7 @@
               : isBait
                 ? '<span class="dc-mark-tag bait">เหยื่อล่อ</span>'
                 : '';
-            return `<div class="${cls}"><span class="dc-opt-txt${isMostlyZh(o) ? ' hz' : ''}"${isMostlyZh(o) ? ' lang="zh-Hans"' : ''}>${tokenizeZh(o)}</span>${tag}</div>`;
+            return `<div class="${cls}"><span class="dc-opt-txt">${tokenizeZh(o, true)}</span>${tag}</div>`;
           }).join('')}</div>`
         : '';
 
@@ -395,8 +430,7 @@
             <span class="dc-slip-src">${svg('clip')} 真题切片 · ${esc(ex.source)}</span>
             <span class="dc-slip-hint">แตะคำจีนเปิดดิก 5 ภาษาได้ทุกคำ</span>
           </div>
-          <div class="dc-slip-zh">${tokenizeZh(ex.zh)}</div>
-          ${ex.py ? `<div class="dc-slip-py dc-py">${esc(ex.py).replace(/\n/g, '<br>')}</div>` : ''}
+          <div class="dc-slip-zh">${tokenizeZh(ex.zh, true)}</div>
           <div class="dc-slip-th">${esc(ex.th)}</div>
           ${optsHtml}
           <div class="dc-aut-split">
@@ -512,10 +546,9 @@
         <div class="dc-coll-grid">
           ${A.topCollocations.map(c => `<div class="dc-coll-item">
             <div class="dc-coll-top">
-              <span class="dc-coll-zh hz" lang="zh-Hans">${tokenizeZh(c.zh)}</span>
+              <span class="dc-coll-zh">${tokenizeZh(c.zh, true)}</span>
               <span class="dc-lv-tag">HSK ${esc(c.lv)}</span>
             </div>
-            <div class="dc-py dc-coll-py">${esc(c.py)}</div>
             <div class="dc-coll-th">${esc(c.th)}</div>
             <div class="dc-coll-note">${esc(c.note)}</div>
           </div>`).join('')}
@@ -579,8 +612,7 @@
         </div>
 
         <div class="dc-lab-stembox">
-          <div class="${stemZhClass}">${tokenizeZh(q.stemZh)}</div>
-          ${q.stemPy ? `<div class="dc-slip-py dc-py">${esc(q.stemPy).replace(/\n/g, '<br>')}</div>` : ''}
+          <div class="${stemZhClass}">${tokenizeZh(q.stemZh, true)}</div>
           <div class="dc-lab-hint-row" data-dc-hrow="${esc(q.id)}"${hasPick ? ' hidden' : ''}>
             <button type="button" class="dc-hint-btn" data-dc-hint="${esc(q.id)}">${svg(showTh ? 'eyeOff' : 'eye')} ${showTh ? 'ซ่อนคำแปลไทย' : 'ขอดูคำแปลไทย (ตัวช่วย)'}</button>
           </div>
@@ -594,8 +626,7 @@
               if (oi === q.ans) cls += ' right';
               else if (oi === picked) cls += ' wrong';
             }
-            const zhOpt = isMostlyZh(o);
-            return `<button type="button" class="${cls}" data-dc-pick="${esc(q.id)}:${oi}"><span class="${zhOpt ? 'hz' : ''}"${zhOpt ? ' lang="zh-Hans"' : ''}>${esc(o)}</span></button>`;
+            return `<button type="button" class="${cls}" data-dc-pick="${esc(q.id)}:${oi}"><span class="dc-opt-txt">${tokenizeZh(o, true, false)}</span></button>`;
           }).join('')}
         </div>
 

@@ -243,9 +243,33 @@
   color: var(--dc-muted); padding: 2px 7px; border: 1px solid var(--dc-hair);
 }
 
-/* Tappable Chinese Words -> 5-Language Dict */
+/* Tappable Chinese Words & Interlinear Ruby Pinyin Directly Above Hanzi */
 .dc-tok { cursor: pointer; border-bottom: 1px dotted transparent; transition: background .12s, color .12s, border-color .12s; }
 .dc-tok:hover { background: var(--dc-red-soft); color: var(--dc-red); border-bottom-color: var(--dc-red); }
+.dc-tok:hover rt.dc-py { color: var(--dc-red); }
+.dc-th-run { font-family: var(--ui); font-weight: 500; }
+
+ruby.dc-rb {
+  ruby-position: over;
+  ruby-align: center;
+  margin: 0 .04em;
+}
+ruby.dc-rb rb.hz {
+  font-family: var(--hz);
+  font-weight: 500;
+}
+ruby.dc-rb rt.dc-py {
+  font-family: var(--py);
+  font-size: calc(10.5px * var(--dc-fs));
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--dc-cobalt);
+  letter-spacing: 0;
+  user-select: none;
+  padding: 0 .1em .12em;
+}
+.dc.no-py ruby.dc-rb { margin: 0; }
+.dc.no-py ruby.dc-rb rt.dc-py { display: none !important; }
 
 /* =====================================================================
    3. AUTHENTIC EXAM PAPER SPECIMEN SLIP ("真题切片")
@@ -267,27 +291,33 @@
   font-size: 11.5px; font-weight: 800; color: var(--dc-red);
 }
 .dc-slip-hint { font-size: 11.5px; color: var(--dc-muted); }
-.dc-slip-zh { font-size: calc(17px * var(--dc-fs)); line-height: 1.72; color: var(--dc-ink); }
+.dc-slip-zh { font-family: var(--hz); font-size: calc(19px * var(--dc-fs)); line-height: 2.45; color: var(--dc-ink); }
+.dc.no-py .dc-slip-zh { line-height: 1.75; }
 .dc-slip-py { font-size: calc(12.5px * var(--dc-fs)); line-height: 1.55; color: var(--dc-cobalt); }
-.dc-slip-th { font-size: calc(13.2px * var(--dc-fs)); line-height: 1.55; color: var(--dc-ink2); padding-top: 4px; border-top: 1px dotted var(--dc-hair); }
+.dc-slip-th { font-size: calc(13.4px * var(--dc-fs)); line-height: 1.58; color: var(--dc-ink2); padding-top: 6px; border-top: 1px dotted var(--dc-hair); }
 
 /* Annotated Real A-D Choices on Specimen Slip (Tab 3) */
 .dc-spec-opts {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 2px;
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-top: 2px;
 }
 @media (max-width: 640px) { .dc-spec-opts { grid-template-columns: 1fr; } }
 .dc-spec-opt {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 7px 10px; background: var(--dc-paper); border: 1px solid var(--dc-hair);
-  font-size: calc(14.5px * var(--dc-fs)); color: var(--dc-ink);
+  padding: 8px 11px; background: var(--dc-paper); border: 1px solid var(--dc-hair);
+  font-size: calc(16px * var(--dc-fs)); line-height: 2.25; color: var(--dc-ink);
 }
+.dc.no-py .dc-spec-opt { line-height: 1.55; }
 .dc-spec-opt.is-bait {
-  border-color: var(--dc-red-bd); background: var(--dc-red-soft);
+  border-color: var(--dc-red-bd); border-left: 3.5px solid var(--dc-red);
+  background: var(--dc-red-soft);
 }
-.dc-spec-opt.is-bait .dc-opt-txt { text-decoration: line-through; text-decoration-color: var(--dc-red); text-decoration-thickness: 1.6px; }
+.dc-spec-opt.is-bait .dc-opt-txt { opacity: .82; }
+.dc-spec-opt.is-bait .dc-opt-txt rb.hz { text-decoration: line-through; text-decoration-color: rgba(185, 28, 28, .55); text-decoration-thickness: 1.3px; }
 .dc-spec-opt.is-ans {
-  border-color: var(--dc-jade); background: var(--dc-jade-soft); font-weight: 700;
+  border-color: var(--dc-jade); border-left: 3.5px solid var(--dc-jade);
+  background: var(--dc-jade-soft);
 }
+.dc-spec-opt.is-ans rb.hz { font-weight: 700; }
 .dc-mark-tag {
   font-family: var(--ui); font-size: 10.5px; font-weight: 800; padding: 1px 6px;
   border: 1px solid currentColor; white-space: nowrap; flex: none;
@@ -384,9 +414,10 @@
 #v-book.dc-on .prose .dc .dc-pat-title { font-size: calc(17px * var(--dc-fs)); font-weight: 700; }
 .dc-pat-title small { display: block; font-family: var(--ui); font-size: 13px; font-weight: 500; color: var(--dc-muted); margin-top: 2px; }
 .dc-pat-sample {
-  padding: 7px 10px; background: var(--dc-slip); border-left: 3px solid var(--dc-red);
-  font-size: 12.8px; line-height: 1.5; color: var(--dc-ink);
+  padding: 8px 11px; background: var(--dc-slip); border-left: 3px solid var(--dc-red);
+  font-size: calc(14.5px * var(--dc-fs)); line-height: 2.2; color: var(--dc-ink);
 }
+.dc.no-py .dc-pat-sample { line-height: 1.55; }
 .dc-pat-sample b { display: block; font-family: ui-monospace, monospace; font-size: 10.5px; color: var(--dc-red); margin-bottom: 2px; }
 .dc-pat-tests { font-size: 12.8px; color: var(--dc-ink2); }
 .dc-steps {
@@ -454,11 +485,13 @@
 .dc-sig-row, .dc-glinks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .dc-sig-lbl { font-size: 11.8px; font-weight: 800; color: var(--dc-muted); }
 .dc-sig-pill {
-  display: inline-flex; align-items: baseline; gap: 5px;
-  padding: 2px 8px; background: var(--dc-slip); border: 1px solid var(--dc-slip-bd);
-  font-size: 12.5px; color: var(--dc-ink);
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 9px; background: var(--dc-slip); border: 1px solid var(--dc-slip-bd);
+  font-size: 12.5px; color: var(--dc-ink); line-height: 1.9;
 }
-.dc-sig-pill .hz { font-size: 13.5px; font-weight: 700; color: var(--dc-red); }
+.dc.no-py .dc-sig-pill { line-height: 1.4; }
+.dc-sig-pill .hz { font-size: 14.5px; font-weight: 700; color: var(--dc-red); }
+.dc-sig-pill rt.dc-py { color: var(--dc-muted); }
 .dc-sig-pill small { font-family: var(--ui); font-size: 11.5px; color: var(--dc-muted); }
 
 .dc-glink {
@@ -497,20 +530,23 @@
 .dc-scene-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr)); gap: 10px; }
 .dc-scene-card { padding: 11px 12px; background: var(--dc-slip); border: 1px solid var(--dc-slip-bd); }
 .dc-scene-name { font-size: 13.5px; font-weight: 800; color: var(--dc-ink); margin-bottom: 6px; border-bottom: 1px dashed var(--dc-slip-bd); padding-bottom: 4px; }
-.dc-clue-chip { font-size: 13px; padding: 1px 7px; background: var(--dc-paper); border: 1px solid var(--dc-hair); }
+.dc-clue-chip { font-size: 14.5px; padding: 3px 8px; line-height: 2.05; background: var(--dc-paper); border: 1px solid var(--dc-hair); }
+.dc.no-py .dc-clue-chip { line-height: 1.45; }
 
 .dc-skel-list { display: grid; gap: 10px; }
 .dc-skel-row { padding: 11px 13px; background: var(--dc-slip); border: 1px solid var(--dc-slip-bd); }
 .dc-skel-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; }
 .dc-skel-cnt { font-family: ui-monospace, monospace; font-size: 11.5px; font-weight: 800; color: var(--dc-red); }
 .dc-skel-f { font-size: 13px; color: var(--dc-ink2); margin-bottom: 5px; }
-.dc-skel-ex { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 15.5px; color: var(--dc-ink); }
+.dc-skel-ex { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: calc(17px * var(--dc-fs)); line-height: 2.3; color: var(--dc-ink); }
+.dc.no-py .dc-skel-ex { line-height: 1.6; }
 .dc-skel-src { font-family: ui-monospace, monospace; font-size: 11px; color: var(--dc-muted); margin-left: 6px; }
 
 .dc-coll-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
 .dc-coll-item { padding: 11px 12px; background: var(--dc-slip); border: 1px solid var(--dc-slip-bd); }
 .dc-coll-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-.dc-coll-zh { font-size: 18px; font-weight: 700; color: var(--dc-ink); }
+.dc-coll-zh { font-size: 19px; font-weight: 700; line-height: 2.25; color: var(--dc-ink); }
+.dc.no-py .dc-coll-zh { line-height: 1.45; }
 .dc-coll-py { font-size: 12px; color: var(--dc-cobalt); margin-top: 2px; }
 .dc-coll-th { font-size: 13px; font-weight: 600; color: var(--dc-ink2); margin-top: 2px; }
 .dc-coll-note { font-size: 11.8px; color: var(--dc-muted); margin-top: 3px; }
@@ -518,6 +554,10 @@
 .dc-bj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; }
 @media (max-width: 520px) { .dc-bj-grid { grid-template-columns: 1fr; } }
 .dc-bj-card { padding: 12px 14px; background: var(--dc-slip); border: 1px solid var(--dc-slip-bd); display: grid; gap: 7px; }
+.dc-bj-card .dc-note-red,
+.dc-bj-card .dc-note-jade { line-height: 2.25; font-size: calc(14.5px * var(--dc-fs)); }
+.dc.no-py .dc-bj-card .dc-note-red,
+.dc.no-py .dc-bj-card .dc-note-jade { line-height: 1.6; }
 .dc-bj-h { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 14.5px; }
 .dc-bj-h small { color: var(--dc-muted); font-size: 12.2px; }
 .dc-bj-src { font-family: ui-monospace, monospace; font-size: 10.8px; color: var(--dc-red); font-weight: 700; }
@@ -551,8 +591,10 @@
   padding: 12px 14px; background: var(--dc-slip); border: 1px solid var(--dc-slip-bd);
   display: flex; flex-direction: column; gap: 6px;
 }
-.dc-lab-stem { font-size: calc(17px * var(--dc-fs)); line-height: 1.72; color: var(--dc-ink); }
-.dc-lab-stem.ui-txt { font-family: var(--ui); font-size: calc(15px * var(--dc-fs)); font-weight: 600; }
+.dc-lab-stem { font-family: var(--hz); font-size: calc(19px * var(--dc-fs)); line-height: 2.45; color: var(--dc-ink); }
+.dc.no-py .dc-lab-stem { line-height: 1.75; }
+.dc-lab-stem.ui-txt { font-family: var(--ui); font-size: calc(15.5px * var(--dc-fs)); line-height: 2.1; font-weight: 600; }
+.dc.no-py .dc-lab-stem.ui-txt { line-height: 1.65; }
 .dc-lab-hint-row { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
 .dc-hint-btn {
   display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
@@ -565,9 +607,10 @@
 .dc-lab-opt {
   text-align: left; padding: 10px 13px; border: 1.5px solid var(--dc-hair);
   background: var(--dc-paper); color: var(--dc-ink);
-  font-size: calc(15px * var(--dc-fs)); line-height: 1.48; cursor: pointer;
+  font-size: calc(16px * var(--dc-fs)); line-height: 2.25; cursor: pointer;
   transition: border-color .13s, background .13s;
 }
+.dc.no-py .dc-lab-opt { line-height: 1.55; }
 @media (hover: hover) { .dc-lab-opt:hover { border-color: var(--dc-ink); background: var(--dc-slip); } }
 .dc-lab-opt.right { border-color: var(--dc-jade) !important; background: var(--dc-jade-soft) !important; font-weight: 700; }
 .dc-lab-opt.wrong { border-color: var(--dc-red) !important; background: var(--dc-red-soft) !important; }
