@@ -598,14 +598,14 @@
           <span class="cb-hero-page">p.${esc(lesson.pageRange)}</span>
         </div>
         <div class="cb-obj">
-          <h3 class="cb-obj-h">${ic('target')} <span class="hz" lang="zh-Hans">目标</span> Objectives · เป้าหมายของบทนี้</h3>
+          <h3 class="cb-obj-h">${ic('target')} <span class="hz" lang="zh-Hans">目标</span> <span class="cb-tr-en">Objectives</span><span class="cb-tr-sep"> · </span><span class="cb-tr-th">เป้าหมายของบทนี้</span></h3>
           <ul class="cb-obj-list">
             ${lesson.objectives.map(o => `<li class="cb-obj-item">
               <input type="checkbox" data-cb-obj="${esc(o.id)}" ${pr.obj && pr.obj[o.id] ? 'checked' : ''} aria-label="${esc(o.zh)}">
               <div>
                 <span class="cb-obj-zh hz" lang="zh-Hans">${esc(o.zh)}</span>
-                <span class="cb-obj-th">${esc(o.th)}</span>
-                <span class="cb-obj-en">${esc(o.en)}</span>
+                <span class="cb-obj-th cb-tr-th">${esc(o.th)}</span>
+                <span class="cb-obj-en cb-tr-en">${esc(o.en)}</span>
               </div>
             </li>`).join('')}
           </ul>
@@ -613,7 +613,7 @@
       </header>
 
       <!-- 热身 Warm-Up -->
-      ${renderWarmUp(lesson.warmup, matcher)}
+      ${renderWarmUp(lesson.warmup, matcher, st.py)}
 
       <!-- 课文 1–4 + 小语讲堂 1–3 (Exact page-by-page textbook flow!) -->
       ${sectionsHtml}
@@ -629,18 +629,18 @@
     </div>`;
   }
 
-  function renderWarmUp(wu, matcher) {
+  function renderWarmUp(wu, matcher, pyOn) {
     if (!wu) return '';
     const m = wu.match;
-    const optsHtml = `<option value="">-- เลือกคำ (A–F) --</option>` + m.words.map(w => `<option value="${w.k}">${w.k}. ${w.zh} (${w.py})</option>`).join('');
+    const optsHtml = `<option value="">-- เลือกคำ (A–F) --</option>` + m.words.map(w => `<option value="${w.k}" data-py-lbl="${esc(`${w.k}. ${w.zh} (${w.py})`)}" data-nopy-lbl="${esc(`${w.k}. ${w.zh}`)}">${pyOn ? `${w.k}. ${w.zh} (${w.py})` : `${w.k}. ${w.zh}`}</option>`).join('');
     return `<section class="cb-sec" id="cb-warmup">
       <div class="cb-ribbon">
         <span class="cb-rib-zh hz" lang="zh-Hans">热身</span>
-        <span class="cb-rib-en">Warm-Up · อุ่นเครื่อง</span>
+        <span class="cb-rib-en"><span class="cb-tr-en">Warm-Up</span><span class="cb-tr-sep"> · </span><span class="cb-tr-th">อุ่นเครื่อง</span></span>
         <span class="cb-rib-pg">p.${esc(wu.page)}</span>
       </div>
       <div class="cb-card">
-        <h4 class="cb-subh"><span class="cb-sq">1</span> <span class="hz" lang="zh-Hans">${esc(m.promptZh)}</span> <small>${esc(m.promptTh)}</small></h4>
+        <h4 class="cb-subh"><span class="cb-sq">1</span> <span class="hz" lang="zh-Hans">${esc(m.promptZh)}</span> <small class="cb-tr-th">${esc(m.promptTh)}</small></h4>
         <div class="cb-wu-bank">
           ${m.words.map(w => `<button type="button" class="cb-wu-chip" data-cbw="${esc(w.zh)}" ${w.app ? `data-cbapp="${esc(w.app)}"` : ''}>
             <b>${w.k}</b><span class="hz" lang="zh-Hans">${esc(w.zh)}</span><span class="pyx">${esc(w.py)}</span>
@@ -649,7 +649,7 @@
         <div class="cb-wu-grid" data-cb-wugroup>
           ${m.cards.map(c => `<div class="cb-wu-pic" data-wu-ans="${c.ans}">
             ${c.img ? `<div class="cb-wu-thumb"><img src="${esc(imgUrl(c.img))}" alt="${esc(c.labelTh)}" loading="lazy"></div>` : ''}
-            <div class="cb-wu-desc">${esc(c.labelTh)}<small>${esc(c.labelEn)}</small></div>
+            <div class="cb-wu-desc"><span class="cb-tr-th">${esc(c.labelTh)}</span><small class="cb-tr-en">${esc(c.labelEn)}</small></div>
             <select class="cb-wu-sel" aria-label="เลือกคำให้ตรงกับภาพที่ ${c.id}">${optsHtml}</select>
           </div>`).join('')}
         </div>
@@ -661,17 +661,17 @@
       </div>
 
       <div class="cb-card">
-        <h4 class="cb-subh"><span class="cb-sq">2</span> <span class="hz" lang="zh-Hans">${esc(wu.discuss.promptZh)}</span> <small>${esc(wu.discuss.promptTh)}</small></h4>
+        <h4 class="cb-subh"><span class="cb-sq">2</span> <span class="hz" lang="zh-Hans">${esc(wu.discuss.promptZh)}</span> <small class="cb-tr-th">${esc(wu.discuss.promptTh)}</small></h4>
         <div class="cb-disc-list">
           ${wu.discuss.items.map((it, idx) => `<div class="cb-disc-item">
             <span class="cb-disc-zh hz" lang="zh-Hans">(${idx + 1}) ${matcher.tokenize(it.zh)}</span>
             <div class="cb-bub-py" style="margin-top:2px">${esc(it.py)}</div>
-            <span class="cb-disc-th">${esc(it.th)}</span>
-            <span class="cb-disc-en">${esc(it.en)}</span>
+            <span class="cb-disc-th cb-tr-th">${esc(it.th)}</span>
+            <span class="cb-disc-en cb-tr-en">${esc(it.en)}</span>
             <button type="button" class="cb-reveal-btn" data-cb-reveal="wu-d-${idx}">${ic('bulb')} ดูแนวทางการตอบ</button>
             <div class="cb-sample-box" id="wu-d-${idx}" hidden>
               <div class="hz" lang="zh-Hans">${matcher.tokenize(it.sampleZh)}</div>
-              <div class="muted" style="font-size:12.5px;margin-top:3px">${esc(it.sampleTh)}</div>
+              <div class="muted cb-tr-th" style="font-size:12.5px;margin-top:3px">${esc(it.sampleTh)}</div>
             </div>
           </div>`).join('')}
         </div>
@@ -682,7 +682,7 @@
   function renderNewWordsBox(sec, wide) {
     return `<aside class="cb-nw-card${wide ? ' wide' : ''}">
       <div class="cb-nw-head">
-        <div class="cb-nw-title"><span class="hz" lang="zh-Hans">生词</span> <small>New Words · กดลำโพงฟังเสียงจริงทีละคำ</small></div>
+        <div class="cb-nw-title"><span class="hz" lang="zh-Hans">生词</span> <small><span class="cb-tr-en">New Words</span><span class="cb-tr-sep"> · </span><span class="cb-tr-th">กดลำโพงฟังเสียงจริงทีละคำ</span></small></div>
         ${renderAudioBar(sec.vocabAudio, sec.vocabAudioLabel, true)}
       </div>
       <ul class="cb-nw-list">
@@ -696,7 +696,7 @@
             <span class="cb-nw-zh hz" lang="zh-Hans">${nw.star ? `<span class="cb-nw-star" title="คำเสริมนอกหลักสูตร">${ic('star')}</span>` : ''}${esc(nw.zh)}</span>
             <div class="cb-nw-meta">
               <span class="cb-nw-py">${esc(nw.py)}</span><span class="cb-nw-pos">${esc(nw.pos)}</span>
-              <span class="cb-nw-gl">${esc(nw.th)}<small>${esc(nw.en)}</small></span>
+              <span class="cb-nw-gl"><span class="cb-tr-th">${esc(nw.th)}</span><small class="cb-tr-en">${esc(nw.en)}</small></span>
             </div>
             ${playBtn}
             <span class="cb-nw-go">5 ภาษา ▸</span>
@@ -711,7 +711,7 @@
     const mcqHtml = (sec.mcq || []).map((q, qi) => {
       const letters = ['A', 'B', 'C', 'D'];
       return `<div class="cb-mcq-q" data-mcq-ans="${q.ans}">
-        <div class="cb-mcq-qt"><span class="hz" lang="zh-Hans">(${qi + 1}) ${esc(q.qZh)}</span><small>${esc(q.qTh)}</small></div>
+        <div class="cb-mcq-qt"><span class="hz" lang="zh-Hans">(${qi + 1}) ${esc(q.qZh)}</span><small class="cb-tr-th">${esc(q.qTh)}</small></div>
         <div class="cb-mcq-opts">
           ${q.opts.map((opt, oi) => `<button type="button" class="cb-mcq-opt" data-cb-mcq="${oi}"><b>${letters[oi]}</b> <span class="hz" lang="zh-Hans">${esc(opt)}</span></button>`).join('')}
         </div>
@@ -721,7 +721,7 @@
 
     const sceneFig = sec.sceneImg ? `<figure class="cb-scene-fig${isDiary ? ' tall' : ''}">
       <img src="${esc(imgUrl(sec.sceneImg))}" alt="${esc(sec.settingTh || sec.settingZh)}" loading="lazy">
-      <figcaption>${esc(sec.settingTh)}</figcaption>
+      <figcaption class="cb-tr-th">${esc(sec.settingTh)}</figcaption>
     </figure>` : '';
 
     let bodyHtml = '';
@@ -792,14 +792,14 @@
     }
 
     const qaHtml = (sec.qa || []).length ? `<div class="cb-qa">
-      <h4 class="cb-subh" style="margin-bottom:4px"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">${isDiary ? '朗读课文，读后回答问题。' : '分角色朗读对话，读后回答问题。'}</span> <small>อ่านจบแล้วลองตอบคำถาม</small></h4>
+      <h4 class="cb-subh" style="margin-bottom:4px"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">${isDiary ? '朗读课文，读后回答问题。' : '分角色朗读对话，读后回答问题。'}</span> <small class="cb-tr-th">อ่านจบแล้วลองตอบคำถาม</small></h4>
       <div class="cb-qa-list">
         ${sec.qa.map((q, qi) => `<div class="cb-qa-item">
-          <div class="cb-qa-q"><span class="hz" lang="zh-Hans">(${qi + 1}) ${matcher.tokenize(q.qZh)}</span><small>${esc(q.qTh)}</small></div>
+          <div class="cb-qa-q"><span class="hz" lang="zh-Hans">(${qi + 1}) ${matcher.tokenize(q.qZh)}</span><small class="cb-tr-th">${esc(q.qTh)}</small></div>
           <button type="button" class="cb-reveal-btn" data-cb-reveal="qa-${si}-${qi}">ดูแนวคำตอบ</button>
           <div class="cb-sample-box" id="qa-${si}-${qi}" hidden>
             <div class="hz" lang="zh-Hans">${matcher.tokenize(q.aZh)}</div>
-            <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(q.aTh)}</div>
+            <div class="muted cb-tr-th" style="font-size:12.5px;margin-top:2px">${esc(q.aTh)}</div>
           </div>
         </div>`).join('')}
       </div>
@@ -808,7 +808,7 @@
     return `<section class="cb-sec" id="cb-text-${sec.num}">
       <div class="cb-ribbon">
         <span class="cb-rib-zh hz" lang="zh-Hans">课文 ${sec.num}</span>
-        <span class="cb-rib-en">Text ${sec.num}${isDiary ? ' · บทความ/ไดอารี' : ' · บทสนทนา'}</span>
+        <span class="cb-rib-en"><span class="cb-tr-en">Text ${sec.num}</span><span class="cb-tr-sep"> · </span><span class="cb-tr-th">${isDiary ? 'บทความ/ไดอารี' : 'บทสนทนา'}</span></span>
         <span class="cb-rib-pg">p.${esc(sec.page)}</span>
       </div>
       <div class="cb-setting">
@@ -816,13 +816,13 @@
         <div>
           <span class="cb-setting-zh hz" lang="zh-Hans">${matcher.tokenize(sec.settingZh)}</span>
           <span class="cb-setting-py cb-bub-py">${esc(sec.settingPy)}</span>
-          <span class="cb-setting-tr">${esc(sec.settingTh)} · ${esc(sec.settingEn)}</span>
+          <span class="cb-setting-tr"><span class="cb-tr-th">${esc(sec.settingTh)}</span><span class="cb-tr-sep"> · </span><span class="cb-tr-en">${esc(sec.settingEn)}</span></span>
         </div>
       </div>
 
       <!-- Listening Comprehension + Real FLTRP Audio Player -->
       <div class="cb-mcq-box">
-        <h4 class="cb-subh" style="margin-bottom:4px"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">${isDiary ? '听两遍课文，选择正确答案。' : '听两遍对话，选择正确答案。'}</span> <small>ฟังเสียงจริงแล้วเลือกคำตอบ</small></h4>
+        <h4 class="cb-subh" style="margin-bottom:4px"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">${isDiary ? '听两遍课文，选择正确答案。' : '听两遍对话，选择正确答案。'}</span> <small class="cb-tr-th">ฟังเสียงจริงแล้วเลือกคำตอบ</small></h4>
         ${renderAudioBar(sec.audio, sec.audioLabel, false)}
         ${mcqHtml}
       </div>
@@ -839,7 +839,7 @@
     </a>`).join('');
 
     const drillsHtml = sec.drills ? `<div class="cb-drills">
-      <h4 class="cb-subh"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">${esc(sec.drills.titleZh)}</span> <small>${esc(sec.drills.titleTh)}</small></h4>
+      <h4 class="cb-subh"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">${esc(sec.drills.titleZh)}</span> <small class="cb-tr-th">${esc(sec.drills.titleTh)}</small></h4>
       ${sec.drills.items.map((it, di) => `<div class="cb-drill-item">
         ${it.ctxA && !it.inlineA ? `<div class="hz" lang="zh-Hans">(${di + 1}) A: ${esc(it.ctxA)}</div><div>B: <span class="hz" lang="zh-Hans">${esc(it.pre)}</span><input type="text" class="cb-blank-in" placeholder="พิมพ์ลองแต่งดู…"><span class="hz" lang="zh-Hans">${esc(it.post)}</span>${it.hint ? `<span class="cb-hint-tag">(${esc(it.hint)})</span>` : ''}</div>`
           : it.inlineA ? `<div>(${di + 1}) A: <span class="hz" lang="zh-Hans">${esc(it.ctxA)}</span><input type="text" class="cb-blank-in" placeholder="พิมพ์ลองแต่งดู…"><span class="hz" lang="zh-Hans">${esc(it.post)}</span>${it.hint ? `<span class="cb-hint-tag">(${esc(it.hint)})</span>` : ''}</div>${it.ctxB ? `<div class="hz" lang="zh-Hans">B: ${esc(it.ctxB)}</div>` : ''}`
@@ -847,7 +847,7 @@
         <button type="button" class="cb-reveal-btn" data-cb-reveal="gd-${si}-${di}">ดูแนวคำตอบ</button>
         <div class="cb-sample-box" id="gd-${si}-${di}" hidden>
           <div><b>ตัวอย่างคำตอบ:</b> <span class="hz" lang="zh-Hans">${esc(it.sample)}</span></div>
-          <div class="muted" style="font-size:12.5px;margin-top:2px">${esc(it.fullTh)}</div>
+          <div class="muted cb-tr-th" style="font-size:12.5px;margin-top:2px">${esc(it.fullTh)}</div>
         </div>
       </div>`).join('')}
     </div>` : '';
@@ -856,19 +856,19 @@
     return `<section class="cb-sec" id="cb-gram-${sec.num}">
       <div class="cb-ribbon">
         <span class="cb-rib-zh hz" lang="zh-Hans">${xyBadge} 小语讲堂</span>
-        <span class="cb-rib-en">Xiaoyu's Classroom · จุดไวยากรณ์ที่ ${sec.num}</span>
+        <span class="cb-rib-en"><span class="cb-tr-en">Xiaoyu's Classroom</span><span class="cb-tr-sep"> · </span><span class="cb-tr-th">จุดไวยากรณ์ที่ ${sec.num}</span></span>
         <span class="cb-rib-pg">p.${esc(sec.page)}</span>
       </div>
       <div class="cb-gram-card">
         <div class="cb-gram-head">
           <span class="cb-gram-num">${sec.num}</span>
-          <h3 class="cb-gram-title"><span class="hz" lang="zh-Hans">${esc(sec.titleZh)}</span><small>${esc(sec.titleTh)} · ${esc(sec.titleEn)}</small></h3>
+          <h3 class="cb-gram-title"><span class="hz" lang="zh-Hans">${esc(sec.titleZh)}</span><small class="cb-bub-tr"><span class="cb-tr-th">${esc(sec.titleTh)}</span><span class="cb-tr-sep"> · </span><span class="cb-tr-en">${esc(sec.titleEn)}</span></small></h3>
         </div>
         ${bridges ? `<div class="cb-gram-bridges">${bridges}</div>` : ''}
         <div class="cb-gram-exp">
-          <p class="cb-exp-th">${esc(sec.expTh).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</p>
+          <p class="cb-exp-th cb-tr-th">${esc(sec.expTh).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')}</p>
           <p class="hz" lang="zh-Hans">${esc(sec.expZh)}</p>
-          <p class="cb-exp-en">${esc(sec.expEn)}</p>
+          <p class="cb-exp-en cb-tr-en">${esc(sec.expEn)}</p>
         </div>
         <ul class="cb-ex-list">
           ${sec.examples.map((ex, ei) => `<li class="cb-ex-item">
@@ -893,7 +893,7 @@
     const groupsHtml = ex.clozeGroups.map(grp => {
       const opts = `<option value="">___</option>` + grp.bank.map(b => `<option value="${b.k}">${b.k} ${b.w}</option>`).join('');
       return `<div class="cb-card" data-cb-clozegroup="${grp.id}">
-        <h4 class="cb-subh"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">选词填空</span> <small>เลือกคำเติมช่องว่าง · ${esc(grp.titleTh)}</small></h4>
+        <h4 class="cb-subh"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">选词填空</span> <small class="cb-tr-th">เลือกคำเติมช่องว่าง · ${esc(grp.titleTh)}</small></h4>
         <div class="cb-bank-bar">
           ${grp.bank.map(b => `<span class="cb-bank-word"><b>${b.k}</b><span class="hz" lang="zh-Hans">${esc(b.w)}</span></span>`).join('')}
         </div>
@@ -901,7 +901,7 @@
           ${it.ctxA ? `<div class="hz" lang="zh-Hans">(${it.n}) A: ${esc(it.ctxA)}</div><div>B: <span class="hz" lang="zh-Hans">${esc(it.pre)}</span><select class="cb-cloze-sel">${opts}</select><span class="hz" lang="zh-Hans">${esc(it.post)}</span></div>`
             : it.isA ? `<div>(${it.n}) A: <span class="hz" lang="zh-Hans">${esc(it.pre)}</span><select class="cb-cloze-sel">${opts}</select><span class="hz" lang="zh-Hans">${esc(it.post)}</span></div><div class="hz" lang="zh-Hans">B: ${esc(it.ctxB)}</div>`
             : `<div>(${it.n}) <span class="hz" lang="zh-Hans">${esc(it.pre)}</span><select class="cb-cloze-sel">${opts}</select><span class="hz" lang="zh-Hans">${esc(it.post)}</span></div>`}
-          <div class="cb-cl-exp muted" style="font-size:12.5px;margin-top:4px" hidden>เฉลย: <b>${it.ans}</b> — ${esc(it.th)}</div>
+          <div class="cb-cl-exp muted" style="font-size:12.5px;margin-top:4px" hidden>เฉลย: <b>${it.ans}</b><span class="cb-tr-th"> — ${esc(it.th)}</span></div>
         </div>`).join('')}
         <div class="cb-actions-row">
           <button type="button" class="btn primary" data-cb-clcheck>${ic('check')} ตรวจคำตอบ</button>
@@ -912,12 +912,12 @@
     }).join('');
 
     const pdHtml = `<div class="cb-card">
-      <h4 class="cb-subh"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">用本课新学的词语和语言点描述图片。</span> <small>เติมบทสนทนาตามภาพด้วยคำศัพท์และไวยากรณ์บทนี้</small></h4>
+      <h4 class="cb-subh"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">用本课新学的词语和语言点描述图片。</span> <small class="cb-tr-th">เติมบทสนทนาตามภาพด้วยคำศัพท์และไวยากรณ์บทนี้</small></h4>
       <div class="cb-pd-grid">
         ${ex.pictureDialogues.map(pd => `<div class="cb-pd-card">
           ${pd.img ? `<img class="cb-pd-img" src="${esc(imgUrl(pd.img))}" alt="${esc(pd.scene)}" loading="lazy">` : ''}
           <div class="cb-pd-body">
-            <div class="cb-pd-scene">${esc(pd.scene)}</div>
+            <div class="cb-pd-scene cb-tr-th">${esc(pd.scene)}</div>
             ${pd.lines.map(l => `<div class="cb-pd-line"><b>${l.sp}:</b><span class="hz" lang="zh-Hans">${esc(l.text)}</span>${l.ans ? `<span class="cb-pd-ans" data-pd-ans hidden>${ic('bulb')} ${esc(l.ans)}</span>` : ''}</div>`).join('')}
             <button type="button" class="cb-reveal-btn" data-cb-pdtog>ดูแนวคำตอบบทสนทนานี้</button>
           </div>
@@ -928,7 +928,7 @@
     return `<section class="cb-sec" id="cb-exercises">
       <div class="cb-ribbon">
         <span class="cb-rib-zh hz" lang="zh-Hans">综合练习</span>
-        <span class="cb-rib-en">Comprehensive Exercises · แบบฝึกหัดรวม</span>
+        <span class="cb-rib-en"><span class="cb-tr-en">Comprehensive Exercises</span><span class="cb-tr-sep"> · </span><span class="cb-tr-th">แบบฝึกหัดรวม</span></span>
         <span class="cb-rib-pg">p.${esc(ex.page)}</span>
       </div>
       ${groupsHtml}
@@ -941,13 +941,13 @@
     return `<section class="cb-sec" id="cb-activity">
       <div class="cb-ribbon">
         <span class="cb-rib-zh hz" lang="zh-Hans">课堂活动</span>
-        <span class="cb-rib-en">Classroom Activity · ฝึกพูดตามสถานการณ์</span>
+        <span class="cb-rib-en"><span class="cb-tr-en">Classroom Activity</span><span class="cb-tr-sep"> · </span><span class="cb-tr-th">ฝึกพูดตามสถานการณ์</span></span>
         <span class="cb-rib-pg">p.${esc(act.page)}</span>
       </div>
       <div class="cb-act-grid">
         ${act.scenes.map(sc => `<div class="cb-act-card">
-          <h4><span class="hz" lang="zh-Hans">${esc(sc.titleZh)}</span> · ${esc(sc.titleTh)}</h4>
-          <p style="margin:0 0 5px;font-size:13.5px">${esc(sc.descTh)}</p>
+          <h4><span class="hz" lang="zh-Hans">${esc(sc.titleZh)}</span><span class="cb-tr-th"> · ${esc(sc.titleTh)}</span></h4>
+          <p class="cb-tr-th" style="margin:0 0 5px;font-size:13.5px">${esc(sc.descTh)}</p>
           <p class="hz muted" style="margin:0;font-size:13px" lang="zh-Hans">${esc(sc.descZh)}</p>
           <div class="cb-act-chips">
             ${sc.chips.map(ch => `<button type="button" class="cb-act-chip hz" data-cbw="${esc(ch)}" lang="zh-Hans">${esc(ch)}</button>`).join('')}
@@ -961,21 +961,21 @@
     return `<section class="cb-sec" id="cb-summary">
       <div class="cb-ribbon">
         <span class="cb-rib-zh hz" lang="zh-Hans">学习小结</span>
-        <span class="cb-rib-en">Learning Summary · ประเมินตัวเอง</span>
+        <span class="cb-rib-en"><span class="cb-tr-en">Learning Summary</span><span class="cb-tr-sep"> · </span><span class="cb-tr-th">ประเมินตัวเอง</span></span>
       </div>
       <div class="cb-card">
-        <p class="muted" style="margin:0 0 8px;font-size:13px">ติ๊กประเมินความมั่นใจตามแบบหนังสือเรียน (ระบบบันทึกให้อัตโนมัติในเครื่อง):</p>
+        <p class="muted cb-tr-th" style="margin:0 0 8px;font-size:13px">ติ๊กประเมินความมั่นใจตามแบบหนังสือเรียน (ระบบบันทึกให้อัตโนมัติในเครื่อง):</p>
         <table class="cb-sc-table">
           <thead>
             <tr>
               <th>หัวข้อที่เรียนในบทนี้</th>
-              <th class="c">理解<br><small>เข้าใจ</small></th>
-              <th class="c">会用<br><small>ใช้เป็นจริง</small></th>
+              <th class="c">理解<br><small class="cb-tr-th">เข้าใจ</small></th>
+              <th class="c">会用<br><small class="cb-tr-th">ใช้เป็นจริง</small></th>
             </tr>
           </thead>
           <tbody>
             ${lesson.selfCheck.map(it => `<tr>
-              <td><b class="hz" lang="zh-Hans">${esc(it.zh)}</b><br><small class="muted">${esc(it.th)}</small></td>
+              <td><b class="hz" lang="zh-Hans">${esc(it.zh)}</b><small class="muted cb-tr-th" style="display:block">${esc(it.th)}</small></td>
               <td class="c"><button type="button" class="cb-sc-chk${pr.u && pr.u[it.id] ? ' on' : ''}" data-cb-sc="u:${it.id}" aria-label="เข้าใจ">${ic('check')}</button></td>
               <td class="c"><button type="button" class="cb-sc-chk${pr.a && pr.a[it.id] ? ' on' : ''}" data-cb-sc="a:${it.id}" aria-label="ใช้เป็น">${ic('check')}</button></td>
             </tr>`).join('')}
@@ -1131,7 +1131,12 @@
       const root = $('#cbLesson');
       if (k === 'py') {
         st.py = !st.py; saveState(); sfx(st.py ? 'on' : 'off');
-        if (root) root.classList.toggle('no-py', !st.py);
+        if (root) {
+          root.classList.toggle('no-py', !st.py);
+          $$('.cb-wu-sel option[data-py-lbl]', root).forEach(opt => {
+            opt.textContent = st.py ? opt.dataset.pyLbl : opt.dataset.nopyLbl;
+          });
+        }
         tog.classList.toggle('on', st.py);
         const u = tog.querySelector('use'); if (u) u.setAttribute('href', st.py ? '#i-eye' : '#i-eye-off');
       } else if (k === 'tr') {

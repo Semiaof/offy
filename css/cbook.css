@@ -184,6 +184,7 @@
   background: var(--surface); color: var(--cb); font-weight: 700; font-size: 13px;
   padding: 6px 12px; border: 1.5px solid var(--cb); border-left: 0; border-radius: 0 10px 10px 0;
 }
+.cb-rib-en .cb-tr-sep { margin: 0 4px; }
 .cb-rib-pg {
   margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--cb-deep);
   background: var(--cb-soft); border: 1px solid var(--cb-line); border-radius: 99px; padding: 2px 9px;
@@ -403,16 +404,27 @@
   font-size: 12.5px; line-height: 1.5; color: var(--ink-2);
 }
 
-/* Pinyin / Translation / Listening-Only Mode Toggles */
+/* Pinyin / Translation / Listening-Only Mode Toggles (Full-Lesson Coverage) */
 .cb.no-py .cb-bub-py,
 .cb.no-py .cb-hero-py,
 .cb.no-py .cb-ex-py,
-.cb.no-py .cb-setting-py { display: none !important; }
+.cb.no-py .cb-setting-py,
+.cb.no-py .cb-wu-chip .pyx,
+.cb.no-py .cb-nw-py { display: none !important; }
 .cb[data-tr="off"] .cb-bub-tr,
 .cb[data-tr="off"] .cb-tr-th,
-.cb[data-tr="off"] .cb-tr-en { display: none !important; }
-.cb[data-tr="th"] .cb-tr-en { display: none !important; }
-.cb[data-tr="en"] .cb-tr-th { display: none !important; }
+.cb[data-tr="off"] .cb-tr-en,
+.cb[data-tr="off"] .cb-tr-sep,
+.cb[data-tr="off"] .cb-wu-desc,
+.cb[data-tr="off"] .cb-setting-tr,
+.cb[data-tr="off"] .cb-nw-gl,
+.cb[data-tr="off"] .cb-rib-en { display: none !important; }
+.cb[data-tr="off"] .cb-rib-zh { border-radius: 10px; }
+.cb[data-tr="th"] .cb-tr-en,
+.cb[data-tr="th"] .cb-tr-sep { display: none !important; }
+.cb[data-tr="en"] .cb-tr-th,
+.cb[data-tr="en"] .cb-tr-sep { display: none !important; }
+.cb[data-tr="en"] .cb-nw-gl small { margin-left: 0; }
 
 .cb.listen-only .cb-bub:not(.peek) .cb-bub-zh,
 .cb.listen-only .cb-bub:not(.peek) .cb-bub-py,
