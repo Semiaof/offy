@@ -1801,7 +1801,7 @@
             const fl = !!ps.wrong[q.n];
             return `<div class="ex-cti-subq${q.n === curQ ? ' active' : ''}" id="exQ_${q.n}">
               <div class="ex-cti-qhead" style="padding-bottom:7px">
-                <span class="ex-cti-qnum">第 ${q.n} 题 <small style="font-weight:600;color:var(--cti-muted)">${ps.ans[q.n] ? `（已选 ${ps.ans[q.n]}）` : '（未答）'}</small></span>
+                <span class="ex-cti-qnum">第 ${q.n} 题 <small data-ex-qstat="${q.n}" style="font-weight:600;color:var(--cti-muted)">${ps.ans[q.n] ? `（已选 ${ps.ans[q.n]}）` : '（未答）'}</small></span>
                 <button type="button" class="ex-btn sm${fl ? ' flag-on' : ''}" data-ex-bm="${q.n}">${svg('flag', 'sm')} ${fl ? '已标记' : '标记'}</button>
               </div>
               ${renderCtiOpts(q, q.options, 'grid2')}
@@ -1812,7 +1812,7 @@
             const fl = !!ps.wrong[q.n];
             const pickedLbl = ps.ans[q.n] ? (q.type === 'tf' ? (ps.ans[q.n] === 'T' ? '（已选 对）' : '（已选 错）') : `（已选 ${ps.ans[q.n]}）`) : '（未答）';
             return `<div class="ex-cti-qhead" id="exQ_${q.n}">
-              <span class="ex-cti-qnum">第 ${q.n} 题 <small style="font-weight:600;color:var(--cti-muted);font-size:13.5px">${pickedLbl}</small></span>
+              <span class="ex-cti-qnum">第 ${q.n} 题 <small data-ex-qstat="${q.n}" style="font-weight:600;color:var(--cti-muted);font-size:13.5px">${pickedLbl}</small></span>
               <span class="ex-cti-aud-cue">${svg('headphones', 'sm')} ${strictAudEnded ? '录音已播完' : '请听录音并作答'}</span>
               <button type="button" class="ex-btn sm${fl ? ' flag-on' : ''}" data-ex-bm="${q.n}">${svg('flag', 'sm')} ${fl ? '已标记' : '标记'}</button>
             </div>
@@ -1872,7 +1872,7 @@
               : renderCtiOpts(q, q.options, '');
           return `<div class="ex-cti-subq${q.n === curQ ? ' active' : ''}" id="exQ_${q.n}">
             <div class="ex-cti-qhead" style="padding-bottom:6px">
-              <span class="ex-cti-qnum">第 ${q.n} 题 <small style="font-weight:600;color:var(--cti-muted);font-size:12.5px">${picked ? `（已选 ${picked}）` : '（未答）'}</small></span>
+              <span class="ex-cti-qnum">第 ${q.n} 题 <small data-ex-qstat="${q.n}" style="font-weight:600;color:var(--cti-muted);font-size:12.5px">${picked ? `（已选 ${picked}）` : '（未答）'}</small></span>
               <button type="button" class="ex-btn sm${fl ? ' flag-on' : ''}" data-ex-bm="${q.n}">${svg('flag', 'sm')} ${fl ? '已标记' : '标记'}</button>
             </div>
             ${stemTxt ? `<div class="ex-cti-stem hz" lang="zh-Hans" style="font-size:17px">${esc(stemTxt)}</div>` : ''}
@@ -1898,7 +1898,7 @@
         return `${partBar}<div class="ex-cti-center-wrap">
           <div class="ex-cti-paper" id="exQ_${q.n}">
             <div class="ex-cti-qhead">
-              <span class="ex-cti-qnum">第 ${q.n} 题 <small style="font-weight:600;color:var(--cti-muted);font-size:13.5px">${picked ? `（已选 ${picked}）` : '（未答）'}</small></span>
+              <span class="ex-cti-qnum">第 ${q.n} 题 <small data-ex-qstat="${q.n}" style="font-weight:600;color:var(--cti-muted);font-size:13.5px">${picked ? `（已选 ${picked}）` : '（未答）'}</small></span>
               <button type="button" class="ex-btn sm${fl ? ' flag-on' : ''}" data-ex-bm="${q.n}">${svg('flag', 'sm')} ${fl ? '已标记' : '标记'}</button>
             </div>
             <div class="ex-order-list">${sents}</div>
@@ -1909,7 +1909,7 @@
       return `${partBar}<div class="ex-cti-center-wrap">
         <div class="ex-cti-paper" id="exQ_${q.n}">
           <div class="ex-cti-qhead">
-            <span class="ex-cti-qnum">第 ${q.n} 题 <small style="font-weight:600;color:var(--cti-muted);font-size:13.5px">${ps.ans[q.n] ? `（已选 ${ps.ans[q.n]}）` : '（未答）'}</small></span>
+            <span class="ex-cti-qnum">第 ${q.n} 题 <small data-ex-qstat="${q.n}" style="font-weight:600;color:var(--cti-muted);font-size:13.5px">${ps.ans[q.n] ? `（已选 ${ps.ans[q.n]}）` : '（未答）'}</small></span>
             <button type="button" class="ex-btn sm${fl ? ' flag-on' : ''}" data-ex-bm="${q.n}">${svg('flag', 'sm')} ${fl ? '已标记' : '标记'}</button>
           </div>
           ${q.passage ? `<div class="ex-cti-passage hz" lang="zh-Hans">${esc(q.passage.zh)}</div>` : ''}
@@ -2060,7 +2060,7 @@
     const curFlag = !strictIntroMode && !!ps.wrong[curQ];
     const bottomDock = `<footer class="ex-cti-bot">
       <div class="ex-cti-numbar">
-        <span style="font-size:12px;font-weight:700;color:var(--cti-ink);white-space:nowrap">答题卡（${secAns}/${curQs.length}）</span>
+        <span data-ex-cnt="strict-strip" style="font-size:12px;font-weight:700;color:var(--cti-ink);white-space:nowrap">答题卡（${secAns}/${curQs.length}）</span>
         <div class="ex-cti-nums">${numCells}</div>
         <div class="ex-legend" style="flex:none">
           <span><i></i> 未答</span>
@@ -2807,7 +2807,7 @@
       const a = ps.ans[q.n] || '';
       if (isWritingQ(q)) return `<span class="ex-q-stat muted">${(a.trim() || (ps.paperDone && ps.paperDone[q.n])) ? 'พิมพ์คำตอบแล้ว' : 'ยังไม่ได้เขียน'}</span>`;
       const disp = q.type === 'tf' ? (a === 'T' ? '对 (ถูก)' : '错 (ผิด)') : a;
-      return `<span class="ex-q-stat muted">${a ? `เลือก ${disp}` : 'ยังไม่ได้เลือก'}</span>`;
+      return `<span class="ex-q-stat muted" data-ex-qstat="${q.n}">${a ? `เลือก ${disp}` : 'ยังไม่ได้เลือก'}</span>`;
     };
     const peekBtn = q => `<button type="button" class="ex-btn sm${ps.rev[q.n] ? ' on' : ''}" data-ex-rev="${q.n}">${svg('bulb', 'sm')} ${ps.rev[q.n] ? 'ซ่อนเฉลย' : 'ตรวจข้อนี้'}</button>`;
     const flagBtn = q => `<button type="button" class="ex-btn sm${ps.wrong[q.n] ? ' flag-on' : ''}" data-ex-bm="${q.n}">${svg('flag', 'sm')} ${ps.wrong[q.n] ? 'ปักธงแล้ว' : 'ปักธง'}</button>`;
@@ -2965,7 +2965,7 @@
         ${u.qs.map(q => {
           const picked = ps.ans[q.n] || '';
           const stemZh = (q.type === 'bank' && picked && g.bank[picked])
-            ? q.stem.zh.replace('（　）', `（${picked}：${g.bank[picked].zh}）`)
+            ? q.stem.zh.replace(/（[\s　]*）/g, `（${picked}：${g.bank[picked].zh}）`)
             : (q.stem ? q.stem.zh : '');
           const optsHtml = q.type === 'bank'
             ? renderPracOpts(q, g.bank, ps, 'bank6')
@@ -3268,15 +3268,15 @@
           ${svg('clock', 'sm')}
           <span id="exTimerTxt">${fmtSec(timerSec)}</span>
           <button type="button" data-ex-timer-tog aria-label="เริ่ม/หยุดจับเวลา">${svg(timerRunning ? 'pause' : 'play', 'sm')}</button>
-          <button type="button" data-ex-timer-cycle title="สลับเวลา (75/20/30/25 นาที)">${svg('retry', 'sm')}</button>
+          <button type="button" data-ex-timer-cycle title="สลับเวลา (${sp.totalMin}/${sp.secL.min}/${sp.secR.min}/${sp.secW.min} นาที)">${svg('retry', 'sm')}</button>
         </div>` : ''}
         <button type="button" class="ex-tbtn ic-only" data-ex-fs="1" title="${isFs ? 'ออกจากเต็มจอ' : 'ขยายเต็มจอ'}">${svg(isFs ? 'shrink' : 'expand', 'sm')}</button>
-        <button type="button" class="ex-tbtn submit" data-ex-submit="1">${svg('check', 'sm')} ส่ง (${stats.answered}/${stats.totalObj})</button>
+        <button type="button" class="ex-tbtn submit" data-ex-submit="1" data-ex-cnt="submit">${svg('check', 'sm')} ส่ง (${stats.answered}/${stats.totalObj})</button>
       </div>
     </header>`;
 
     let stageHtml = '', numLabel = '', numCells = '', prevDisabled = false, nextDisabled = false, flagQ = curQ, canFlag = true;
-    let navLeft = `<span style="font-weight:700">ตอบแล้ว ${stats.answered}/${stats.totalObj} ข้อ · เขียน ${stats.wDone}/${stats.writeTotal}</span>`;
+    let navLeft = `<span data-ex-cnt="nav" style="font-weight:700">ตอบแล้ว ${stats.answered}/${stats.totalObj} ข้อ · เขียน ${stats.wDone}/${stats.writeTotal}</span>`;
 
     if (curTab === 'speaking') {
       stageHtml = renderCtiPracticeSpeaking(pack, ps);
@@ -3474,7 +3474,7 @@
       <div class="ex-omr-h">
         <div>
           <b>${svg('grid', 'sm')} ${isStrict ? '答题卡（OMR）' : 'กระดาษคำตอบ (答题卡)'}</b>
-          <div><small>${esc(headStat)}</small></div>
+          <div><small data-ex-cnt="omr">${esc(headStat)}</small></div>
         </div>
         <button type="button" class="ex-btn sm" data-ex-omr-tog="1" title="${isStrict ? '隐藏答题卡' : 'พับเก็บกระดาษคำตอบ'}">${svg('close', 'sm')}</button>
       </div>
@@ -4179,11 +4179,11 @@
              ${svg('clock', 'sm')}
              <span id="exTimerTxt">${fmtSec(timerSec)}</span>
              <button type="button" data-ex-timer-tog aria-label="เริ่ม/หยุดจับเวลา">${svg(timerRunning ? 'pause' : 'play', 'sm')}</button>
-             <button type="button" data-ex-timer-cycle title="สลับเวลา (75/20/30/25 นาที)">${svg('retry', 'sm')}</button>
+             <button type="button" data-ex-timer-cycle title="สลับเวลา (${sp.totalMin}/${sp.secL.min}/${sp.secR.min}/${sp.secW.min} นาที)">${svg('retry', 'sm')}</button>
            </div>` : ''}
            ${showOmr ? `<button type="button" class="ex-tbtn${omrOpen ? ' on' : ''}" data-ex-omr-tog="1">${svg('grid', 'sm')} 答题卡</button>` : ''}
            <button type="button" class="ex-tbtn ic-only" data-ex-fs="1" title="${isFs ? 'ออกจากเต็มจอ' : 'ขยายเต็มจอ'}">${svg(isFs ? 'shrink' : 'expand', 'sm')}</button>
-           <button type="button" class="ex-tbtn submit" data-ex-submit="1">${svg('check', 'sm')} ส่ง (${stats.answered}/${stats.totalObj})</button>`;
+           <button type="button" class="ex-tbtn submit" data-ex-submit="1" data-ex-cnt="submit">${svg('check', 'sm')} ส่ง (${stats.answered}/${stats.totalObj})</button>`;
 
       topBar = `<header class="ex-cti-top">
         <div class="ex-top-brand">
@@ -4239,7 +4239,7 @@
         <div class="ex-cti-nav" style="padding:7px 14px">
           <div class="ex-cti-nav-l">
             <button type="button" class="ex-btn sm" data-ex-scroll-top="1">${svg('up', 'sm')} ขึ้นบนสุด</button>
-            <span style="font-weight:700">${isRev ? `คะแนน ${stats.correct}/${stats.totalObj} (${stats.pct}%) · ปรนัย ${stats.est200}/200` : `ตอบแล้ว ${stats.answered}/${stats.totalObj} ข้อ · เขียน ${stats.wDone}/${stats.writeTotal}`}</span>
+            <span data-ex-cnt="nav" style="font-weight:700">${isRev ? `คะแนน ${stats.correct}/${stats.totalObj} (${stats.pct}%) · ปรนัย ${stats.est200}/200` : `ตอบแล้ว ${stats.answered}/${stats.totalObj} ข้อ · เขียน ${stats.wDone}/${stats.writeTotal}`}</span>
           </div>
           <div class="ex-cti-nav-c">
             ${curTab === 'speaking' && sp.hasSpeaking ? pack.speaking.tasks.map(t => `<button type="button" class="ex-cti-num${curSpk === t.n ? ' cur' : ''}" data-ex-spk="${t.n}">${t.n}</button>`).join('') : ''}
@@ -4323,19 +4323,145 @@
     }
 
     setFullscreenClass(true);
-    const prevScroll = opts.keepScroll && $('#exStage') ? $('#exStage').scrollTop : 0;
-    const prevPanes = opts.keepScroll ? $$('.ex-cti-pane', body).map(p => p.scrollTop) : [];
-    const prevOmr = opts.keepScroll && $('.ex-omr-body', body) ? $('.ex-omr-body', body).scrollTop : 0;
-    body.innerHTML = renderCBT(cat, pack);
-    if (opts.keepScroll && $('#exStage')) $('#exStage').scrollTop = prevScroll;
-    if (opts.keepScroll && prevPanes.length) {
-      $$('.ex-cti-pane', body).forEach((p, i) => { if (prevPanes[i] != null) p.scrollTop = prevPanes[i]; });
+    // Capture ALL scroll containers (both Paper & CBT) before redrawing
+    let scrollSnap = null;
+    if (opts.keepScroll) {
+      const readXY = el => el ? [el.scrollTop, el.scrollLeft] : null;
+      scrollSnap = {
+        stage: readXY($('#exStage')),
+        center: readXY($('.ex-cti-center-wrap', body)),
+        split: readXY($('.ex-cti-split', body)),
+        panes: $$('.ex-cti-pane', body).map(p => [p.scrollTop, p.scrollLeft]),
+        omr: readXY($('.ex-omr-body', body)),
+        nums: readXY($('.ex-cti-nums', body)),
+        secNav: readXY($('.ex-sec-nav', body)),
+        steps: readXY($('.ex-strict-steps', body)),
+        sheet: readXY($('.ex-sheet-scroll', body))
+      };
     }
-    if (opts.keepScroll && $('.ex-omr-body', body)) $('.ex-omr-body', body).scrollTop = prevOmr;
+    body.innerHTML = renderCBT(cat, pack);
+    if (scrollSnap) {
+      const applyXY = (el, xy) => {
+        if (!el || !xy) return;
+        const prevB = el.style.scrollBehavior;
+        el.style.scrollBehavior = 'auto';
+        el.scrollTop = xy[0];
+        el.scrollLeft = xy[1];
+        el.style.scrollBehavior = prevB;
+      };
+      applyXY($('#exStage'), scrollSnap.stage);
+      applyXY($('.ex-cti-center-wrap', body), scrollSnap.center);
+      applyXY($('.ex-cti-split', body), scrollSnap.split);
+      $$('.ex-cti-pane', body).forEach((p, i) => { if (scrollSnap.panes[i]) applyXY(p, scrollSnap.panes[i]); });
+      applyXY($('.ex-omr-body', body), scrollSnap.omr);
+      applyXY($('.ex-cti-nums', body), scrollSnap.nums);
+      applyXY($('.ex-sec-nav', body), scrollSnap.secNav);
+      applyXY($('.ex-strict-steps', body), scrollSnap.steps);
+      applyXY($('.ex-sheet-scroll', body), scrollSnap.sheet);
+    }
     if (opts.keepAudio) syncAudioUI();
     if (curTab === 'speaking' && examSpec(pack).hasSpeaking) {
       pack.speaking.tasks.forEach(t => syncSpeakingUI(t.n));
     }
+  }
+
+  /* Zero-rebuild in-place DOM update for answer selection (eliminates all flicker & scroll jump) */
+  function patchPickInPlace(pack, ps, touched) {
+    const root = $('#exPaper');
+    if (!root || !pack || !ps) return false;
+    const isStrict = isStrictRunning(ps);
+    touched.forEach(qn => {
+      const q = pack.written.questions.find(x => x.n === qn);
+      if (!q) return;
+      const ans = ps.ans[qn] || '';
+      $$(`[data-ex-pick^="${qn}:"]`, root).forEach(btn => {
+        const k = btn.dataset.exPick.split(':')[1];
+        btn.classList.toggle('sel', !!ans && k === ans);
+      });
+      if (q.type === 'order') {
+        const blank = $(`#exPQ_${qn} .ex-pdf-order-blank`, root);
+        if (blank) blank.textContent = ans ? ans.split('').join(' ') : '　　　';
+      }
+      const statEl = $(`[data-ex-qstat="${qn}"]`, root);
+      if (statEl) {
+        if (isStrict) {
+          statEl.textContent = ans
+            ? (q.type === 'tf' ? (ans === 'T' ? '（已选 对）' : '（已选 错）') : `（已选 ${ans}）`)
+            : '（未答）';
+        } else {
+          const disp = q.type === 'tf' ? (ans === 'T' ? '对 (ถูก)' : '错 (ผิด)') : ans;
+          statEl.textContent = ans ? `เลือก ${disp}` : 'ยังไม่ได้เลือก';
+        }
+      }
+      const numBtn = $(`.ex-cti-num[data-ex-goto="${qn}"]`, root);
+      if (numBtn) numBtn.classList.toggle('ans', !!ans);
+    });
+    // Sync active question focus rings without scrolling
+    const omr = $('#exOmr');
+    if (omr) {
+      $$('.ex-omr-row.cur', omr).forEach(r => r.classList.remove('cur'));
+      const curNum = $(`.ex-omr-num[data-ex-omr-jump="${curQ}"]`, omr);
+      if (curNum && curNum.parentElement) curNum.parentElement.classList.add('cur');
+    }
+    $$('.ex-cti-subq.active', root).forEach(el => el.classList.remove('active'));
+    const curSub = $(`#exQ_${curQ}`, root);
+    if (curSub && curSub.classList.contains('ex-cti-subq')) curSub.classList.add('active');
+
+    // Sync live answered counters
+    const stats = calcStats(pack, ps);
+    const subBtn = $('[data-ex-cnt="submit"]', root);
+    if (subBtn) subBtn.innerHTML = `${svg('check', 'sm')} ส่ง (${stats.answered}/${stats.totalObj})`;
+    const navCnt = $('[data-ex-cnt="nav"]', root);
+    if (navCnt && ps.mode !== 'review') {
+      navCnt.textContent = `ตอบแล้ว ${stats.answered}/${stats.totalObj} ข้อ · เขียน ${stats.wDone}/${stats.writeTotal}`;
+    }
+    const omrCnt = $('[data-ex-cnt="omr"]', root);
+    if (omrCnt) {
+      if (isStrict) {
+        const so = strictSecObj(pack);
+        const sQs = pack.written.questions.filter(q => q.n >= so.start && q.n <= so.end);
+        const cnt = sQs.filter(q => !isWritingQ(q) ? !!ps.ans[q.n] : (String(ps.ans[q.n] || '').trim().length > 0 || (ps.paperDone && ps.paperDone[q.n]))).length;
+        omrCnt.textContent = strictSec === 'W' ? `已作答 ${cnt}/${sQs.length}` : `已涂 ${cnt}/${sQs.length}`;
+      } else if (ps.mode !== 'review') {
+        omrCnt.textContent = `ฝนแล้ว ${stats.answered}/${stats.totalObj}`;
+      }
+    }
+    const strictStrip = $('[data-ex-cnt="strict-strip"]', root);
+    if (strictStrip && isStrict) {
+      const so = strictSecObj(pack);
+      const curQs = pack.written.questions.filter(q => q.n >= so.start && q.n <= so.end);
+      const secAns = curQs.filter(q => !isWritingQ(q) ? !!ps.ans[q.n] : String(ps.ans[q.n] || '').trim().length > 0).length;
+      strictStrip.textContent = `答题卡（${secAns}/${curQs.length}）`;
+    }
+    return true;
+  }
+
+  function applyAnswerPick(pack, ps, n, k) {
+    if (!pack || !ps) return;
+    curQ = n;
+    const q = pack.written.questions.find(x => x.n === n);
+    const touched = [n];
+    if (ps.mode === 'exam' && q && q.group && (q.type === 'bank' || q.type === 'cloze_sent')) {
+      if (ps.ans[n] === k) {
+        delete ps.ans[n];
+      } else {
+        pack.written.questions.forEach(other => {
+          if (other.n !== n && other.group === q.group && ps.ans[other.n] === k) {
+            delete ps.ans[other.n];
+            touched.push(other.n);
+          }
+        });
+        ps.ans[n] = k;
+      }
+    } else {
+      ps.ans[n] = k;
+    }
+    saveState(); sfx('tap');
+    const needsRedraw = ps.mode === 'review' || curTab === 'wrong'
+      || touched.some(qn => ps.rev[qn])
+      || (q && (q.type === 'bank' || q.type === 'cloze_sent'));
+    if (!needsRedraw && patchPickInPlace(pack, ps, touched)) return;
+    draw({ keepAudio: true, keepScroll: true });
   }
 
   /* ---------- Hook into Book Lifecycle ---------- */
@@ -4384,13 +4510,15 @@
     if (e.key === 'ArrowRight') { e.preventDefault(); navigateStep(pack, ps, 1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); navigateStep(pack, ps, -1); }
     else if (curTab === 'written' && (ps.mode === 'exam' || isStrictRunning(ps)) && curQ <= examSpec(pack).objEnd) {
+      const rawKey = String(e.key || '').toLowerCase();
       const kMap = { a: 'A', b: 'B', c: 'C', d: 'D', e: 'E', f: 'F', '1': 'A', '2': 'B', '3': 'C', '4': 'D' };
-      const k = kMap[String(e.key || '').toLowerCase()];
+      const tfMap = { t: 'T', '1': 'T', y: 'T', f: 'F', '2': 'F', n: 'F' };
       const q = pack.written.questions[curQ - 1];
-      if (k && q && q.type === 'mcq' && q.options && q.options[k]) {
-        ps.ans[q.n] = k; saveState(); sfx('tap');
-        draw({ keepAudio: true, keepScroll: true });
-      } else if (String(e.key || '').toLowerCase() === 'f') {
+      if (q && q.type === 'tf' && tfMap[rawKey]) {
+        applyAnswerPick(pack, ps, q.n, tfMap[rawKey]);
+      } else if (kMap[rawKey] && q && q.type === 'mcq' && q.options && q.options[kMap[rawKey]]) {
+        applyAnswerPick(pack, ps, q.n, kMap[rawKey]);
+      } else if (rawKey === 'f') {
         if (ps.wrong[curQ]) delete ps.wrong[curQ]; else ps.wrong[curQ] = true;
         saveState(); sfx(ps.wrong[curQ] ? 'on' : 'off');
         draw({ keepAudio: true, keepScroll: true });
@@ -4440,8 +4568,8 @@
       const next = Math.max(1, Math.min(pack.written.questions.length, curQ + dir));
       if (next !== curQ) {
         curQ = next; sfx('tap');
-        let el = $(`#exQ_${curQ}`);
-        if (!el) { curSec = 'ALL'; draw({ keepAudio: true }); el = $(`#exQ_${curQ}`); }
+        let el = $(`#exPQ_${curQ}`) || $(`#exQ_${curQ}`);
+        if (!el) { curSec = 'ALL'; draw({ keepAudio: true }); el = $(`#exPQ_${curQ}`) || $(`#exQ_${curQ}`); }
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
           el.classList.remove('jump-hl'); void el.offsetWidth; el.classList.add('jump-hl');
@@ -4468,7 +4596,7 @@
       const next = curWrongIdx + dir;
       if (next >= 0 && next < wrongQs.length) {
         curWrongIdx = next; sfx('tap');
-        const el = $(`#exQ_${wrongQs[curWrongIdx].n}`);
+        const el = $(`#exPQ_${wrongQs[curWrongIdx].n}`) || $(`#exQ_${wrongQs[curWrongIdx].n}`);
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
           el.classList.remove('jump-hl'); void el.offsetWidth; el.classList.add('jump-hl');
@@ -5048,13 +5176,13 @@
       if (gotoBtn.disabled) return;
       const n = +(gotoBtn.dataset.exGoto || gotoBtn.dataset.exJump);
       if (ps && isStrictRunning(ps)) {
-        const so = strictSecObj();
+        const so = strictSecObj(pack);
         if (n < so.start || n > so.end) return;
         strictIntroMode = false;
         curQ = n;
         sfx('tap');
         draw({ keepAudio: true });
-        const el = $(`#exQ_${n}`);
+        const el = $(`#exPQ_${n}`) || $(`#exQ_${n}`);
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
@@ -5064,7 +5192,7 @@
         curQ = n;
         sfx('tap');
         draw({ keepAudio: n <= sp.secL.end });
-        const el = $(`#exQ_${n}`);
+        const el = $(`#exPQ_${n}`) || $(`#exQ_${n}`);
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
@@ -5140,12 +5268,12 @@
         if (ps.mode === 'review') {
           curTab = 'written';
           draw();
-          const el = $(`#exQ_${next}`);
+          const el = $(`#exPQ_${next}`) || $(`#exQ_${next}`);
           if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
           return;
         }
-        let el = $(`#exQ_${next}`);
-        if (!el) { curTab = 'written'; curSec = 'ALL'; draw({ keepAudio: true }); el = $(`#exQ_${next}`); }
+        let el = $(`#exPQ_${next}`) || $(`#exQ_${next}`);
+        if (!el) { curTab = 'written'; curSec = 'ALL'; draw({ keepAudio: true }); el = $(`#exPQ_${next}`) || $(`#exQ_${next}`); }
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
           el.classList.remove('jump-hl'); void el.offsetWidth; el.classList.add('jump-hl');
@@ -5287,30 +5415,11 @@
       return;
     }
 
-    // 20. Select option (Q1-64) — Strict CTI allows silent duplicate picks just like real test centers;
-    //     Normal Practice Mode conveniently moves duplicate R1/R3 choices within the same group!
+    // 20. Select option — zero-rebuild in-place update for MCQ/TF/Order, zero-bounce redraw for Bank/Cloze/Review
     const optBtn = e.target.closest('[data-ex-pick]');
     if (optBtn && ps && pack) {
       const [nStr, k] = optBtn.dataset.exPick.split(':');
-      const n = +nStr;
-      curQ = n;
-      const q = pack.written.questions.find(x => x.n === n);
-      if (ps.mode === 'exam' && q && q.group && (q.type === 'bank' || q.type === 'cloze_sent')) {
-        if (ps.ans[n] === k) {
-          delete ps.ans[n];
-        } else {
-          pack.written.questions.forEach(other => {
-            if (other.n !== n && other.group === q.group && ps.ans[other.n] === k) {
-              delete ps.ans[other.n];
-            }
-          });
-          ps.ans[n] = k;
-        }
-      } else {
-        ps.ans[n] = k;
-      }
-      saveState(); sfx('tap');
-      draw({ keepAudio: true, keepScroll: true });
+      applyAnswerPick(pack, ps, +nStr, k);
       return;
     }
 
