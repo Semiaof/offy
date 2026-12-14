@@ -792,7 +792,7 @@
             </div>
           </div>
 
-          <p class="dc-prose"><strong>ลักษณะโจทย์:</strong> ${esc(p.how)}</p>
+          <p class="dc-prose"><strong>สิ่งที่โจทย์วัด:</strong> ${esc(p.tests || '')}</p>
 
           <div class="dc-steps-wrap">
             <div class="dc-sublbl">ขั้นตอนทำข้อสอบในห้องสอบ</div>
@@ -802,7 +802,7 @@
           ${p.sample ? `<div class="dc-quote">
             <div class="dc-quote-src">ตัวอย่างจริง · ${esc(p.sample.src)}</div>
             <div class="dc-zh-line">${tokenizeZh(p.sample.zh, true, true)}</div>
-            <div class="dc-th-line">${esc(p.sample.th)}</div>
+            ${p.sample.th ? `<div class="dc-th-line">${esc(p.sample.th)}</div>` : ''}
           </div>` : ''}
 
           ${p.traps && p.traps.length ? `<div class="dc-rel-row">
@@ -1256,15 +1256,15 @@
 
     const szLbl = { sm: 'อักษร: เล็ก', md: 'อักษร: กลาง', lg: 'อักษร: ใหญ่' }[st.sz] || 'อักษร: กลาง';
 
-    return `<div class="dc-app fs-${esc(st.sz)}${st.py ? '' : ' no-py'}" id="dcApp">
-      <!-- Quiet Top Reading Ribbon -->
+    return `<div class="dc dc-app fs-${esc(st.sz)}${st.py ? '' : ' no-py'}" id="dcApp">
+      <!-- Solid Elevated Top Reading Ribbon -->
       <div class="dc-bar">
         <div class="dc-bar-l">
           <button type="button" class="dc-toc-toggle" data-dc-toc="1" aria-label="เปิดสารบัญหนังสือ">${svg('menu')} <span>สารบัญ</span></button>
           <span class="dc-bar-crumb">บทที่ ${curTab.no} · ${esc(curTab.th)}</span>
         </div>
         <div class="dc-bar-r">
-          <button type="button" class="dc-ctrl${st.py ? ' on' : ''}" data-dc-tog="py">${svg(st.py ? 'eye' : 'eyeOff')} <span>พินอิน</span></button>
+          <button type="button" class="dc-ctrl${st.py ? ' on' : ''}" data-dc-tog="py">${svg(st.py ? 'eye' : 'eyeOff')} <span>พินอิน: ${st.py ? 'เปิด' : 'ปิด'}</span></button>
           <button type="button" class="dc-ctrl" data-dc-tog="sz">${szLbl}</button>
         </div>
       </div>
@@ -1454,7 +1454,7 @@
         st.py = !st.py; saveState(); sfx(st.py ? 'on' : 'off');
         if (app) app.classList.toggle('no-py', !st.py);
         tog.classList.toggle('on', st.py);
-        tog.innerHTML = `${svg(st.py ? 'eye' : 'eyeOff')} <span>พินอิน</span>`;
+        tog.innerHTML = `${svg(st.py ? 'eye' : 'eyeOff')} <span>พินอิน: ${st.py ? 'เปิด' : 'ปิด'}</span>`;
       } else if (k === 'sz') {
         const order = ['sm', 'md', 'lg'];
         st.sz = order[(order.indexOf(st.sz || 'md') + 1) % order.length];
