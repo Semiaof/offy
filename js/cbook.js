@@ -23,7 +23,7 @@
   const byLv = lv => BOOKS_CATALOG.find(b => b.lv === String(lv || '').toLowerCase()) || BOOKS_CATALOG[2];
   const packData = key => window.OFFY_COURSE && window.OFFY_COURSE[key];
   const packLoading = {};
-  const IMG_V = 'hd2';
+  const IMG_V = 'hd3';
   const imgUrl = u => (!u || /^(blob:|data:|https?:)/.test(u) || u.includes('?')) ? u : `${u}?v=${IMG_V}`;
 
   /* Local auto-load flag: on localhost/file://, local data/course/*.js loads automatically.
