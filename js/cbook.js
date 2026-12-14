@@ -23,6 +23,8 @@
   const byLv = lv => BOOKS_CATALOG.find(b => b.lv === String(lv || '').toLowerCase()) || BOOKS_CATALOG[2];
   const packData = key => window.OFFY_COURSE && window.OFFY_COURSE[key];
   const packLoading = {};
+  const IMG_V = 'hd2';
+  const imgUrl = u => (!u || /^(blob:|data:|https?:)/.test(u) || u.includes('?')) ? u : `${u}?v=${IMG_V}`;
 
   /* Local auto-load flag: on localhost/file://, local data/course/*.js loads automatically.
      On public hosts, unlocked users import .limupack course packs via Settings -> Import/Export. */
@@ -646,7 +648,7 @@
         </div>
         <div class="cb-wu-grid" data-cb-wugroup>
           ${m.cards.map(c => `<div class="cb-wu-pic" data-wu-ans="${c.ans}">
-            ${c.img ? `<div class="cb-wu-thumb"><img src="${esc(c.img)}" alt="${esc(c.labelTh)}" loading="lazy"></div>` : ''}
+            ${c.img ? `<div class="cb-wu-thumb"><img src="${esc(imgUrl(c.img))}" alt="${esc(c.labelTh)}" loading="lazy"></div>` : ''}
             <div class="cb-wu-desc">${esc(c.labelTh)}<small>${esc(c.labelEn)}</small></div>
             <select class="cb-wu-sel" aria-label="เลือกคำให้ตรงกับภาพที่ ${c.id}">${optsHtml}</select>
           </div>`).join('')}
@@ -718,7 +720,7 @@
     }).join('');
 
     const sceneFig = sec.sceneImg ? `<figure class="cb-scene-fig${isDiary ? ' tall' : ''}">
-      <img src="${esc(sec.sceneImg)}" alt="${esc(sec.settingTh || sec.settingZh)}" loading="lazy">
+      <img src="${esc(imgUrl(sec.sceneImg))}" alt="${esc(sec.settingTh || sec.settingZh)}" loading="lazy">
       <figcaption>${esc(sec.settingTh)}</figcaption>
     </figure>` : '';
 
@@ -751,8 +753,8 @@
     } else {
       const turnsHtml = sec.lines.map((ln, li) => {
         const sp = (book.cast && book.cast[ln.sp]) || { zh: ln.sp || '', bg: '#666', ch: '?' };
-        const avaInner = sp.img ? `<img src="${esc(sp.img)}" alt="${esc(sp.zh)}" loading="lazy">` : esc(sp.ch);
-        const xyAva = book.xiaoyuImg ? `<img class="cb-xiaoyu-ava" src="${esc(book.xiaoyuImg)}" alt="AI小语">` : ic('bulb');
+        const avaInner = sp.img ? `<img src="${esc(imgUrl(sp.img))}" alt="${esc(sp.zh)}" loading="lazy">` : esc(sp.ch);
+        const xyAva = book.xiaoyuImg ? `<img class="cb-xiaoyu-ava" src="${esc(imgUrl(book.xiaoyuImg))}" alt="AI小语">` : ic('bulb');
         const tipHtml = ln.tip ? `<div class="cb-tip-wrap">
           <button type="button" class="cb-tip-btn" data-cb-reveal="tip-${si}-${li}">${xyAva} 小语助力 · ${esc(ln.tip.zh)}</button>
           <div class="cb-tip-box" id="tip-${si}-${li}" hidden>${esc(ln.tip.th)}</div>
@@ -850,7 +852,7 @@
       </div>`).join('')}
     </div>` : '';
 
-    const xyBadge = book && book.xiaoyuImg ? `<img class="cb-xiaoyu-ava" src="${esc(book.xiaoyuImg)}" alt="AI小语">` : ic('grad');
+    const xyBadge = book && book.xiaoyuImg ? `<img class="cb-xiaoyu-ava" src="${esc(imgUrl(book.xiaoyuImg))}" alt="AI小语">` : ic('grad');
     return `<section class="cb-sec" id="cb-gram-${sec.num}">
       <div class="cb-ribbon">
         <span class="cb-rib-zh hz" lang="zh-Hans">${xyBadge} 小语讲堂</span>
@@ -913,7 +915,7 @@
       <h4 class="cb-subh"><span class="cb-sq">■</span> <span class="hz" lang="zh-Hans">用本课新学的词语和语言点描述图片。</span> <small>เติมบทสนทนาตามภาพด้วยคำศัพท์และไวยากรณ์บทนี้</small></h4>
       <div class="cb-pd-grid">
         ${ex.pictureDialogues.map(pd => `<div class="cb-pd-card">
-          ${pd.img ? `<img class="cb-pd-img" src="${esc(pd.img)}" alt="${esc(pd.scene)}" loading="lazy">` : ''}
+          ${pd.img ? `<img class="cb-pd-img" src="${esc(imgUrl(pd.img))}" alt="${esc(pd.scene)}" loading="lazy">` : ''}
           <div class="cb-pd-body">
             <div class="cb-pd-scene">${esc(pd.scene)}</div>
             ${pd.lines.map(l => `<div class="cb-pd-line"><b>${l.sp}:</b><span class="hz" lang="zh-Hans">${esc(l.text)}</span>${l.ans ? `<span class="cb-pd-ans" data-pd-ans hidden>${ic('bulb')} ${esc(l.ans)}</span>` : ''}</div>`).join('')}
