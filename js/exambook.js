@@ -1,89 +1,383 @@
 'use strict';
 /* =====================================================================
-   Library of Limu · new offy v6 — VOL. 18 考题解码
-   Red-Ink Forensic Exam Casebook (HSK 2.0 & 3.0 · Levels 1-9 + HSKK)
+   Library of Limu · new offy v6 — VOL. 18 考题解码 (v3.0 Monograph Reader)
+   Definitive HSK Exam Autopsy Textbook (HSK 2.0 & 3.0 · Levels 1–9 + HSKK)
    Routes:
-     #/book/decode              -> Chapter 1 (2.0 vs 3.0 Diff Ledger)
-     #/book/decode/<tab>        -> map | patterns | traps | arsenal | lab
-   37 Verified Real Exam Specimens · Zero Spoilers · Zero Emojis (SVGs only)
+     #/book/decode                  -> Chapter 1 (2.0 vs 3.0 & Passing Scores)
+     #/book/decode/<tab>            -> map | patterns | traps | arsenal | lab
+     #/book/decode/<tab>/<itemId>   -> Direct jump to specific lesson / drill
+   Features:
+     - Calm 2-Column Monograph Reader (quiet TOC rail + single-lesson canvas)
+     - Real Official Exam Audio Player (LimuPack IndexedDB + localhost MP3, zero TTS)
+     - Listen-First mode on Lab audio drills (script hidden until toggled/answered)
+     - Complete 4-Option (A–D) Forensic Walkthroughs + 1-to-1 Verified <ruby> Pinyin
+     - Zero Emojis (custom inline SVGs only) · Zero Spoilers · Light & Dark Mode
    ===================================================================== */
 (function exambook() {
   const ID = 'decode';
   const TABS = [
-    { id: 'map',      cn: '壹', zh: '演变总图', th: 'แผนที่ 2.0 vs 3.0' },
-    { id: 'patterns', cn: '贰', zh: '题型全解', th: '28 แบบโจทย์' },
-    { id: 'traps',    cn: '叁', zh: '陷阱解剖', th: '18 กับดัก CTI' },
-    { id: 'arsenal',  cn: '肆', zh: '高分武器', th: 'อาวุธลับ & เกณฑ์' },
-    { id: 'lab',      cn: '伍', zh: '真题演练', th: 'ด่านโจทย์จริง (19 ข้อ)' }
+    { id: 'map',      no: '1', zh: '演变总图', th: 'แผนที่ 2.0 vs 3.0 & เกณฑ์ผ่าน' },
+    { id: 'patterns', no: '2', zh: '题型全解', th: '28 แบบโจทย์แยกตามทักษะ' },
+    { id: 'traps',    no: '3', zh: '陷阱解剖', th: '18 กับดัก CTI + เสียงจริง' },
+    { id: 'arsenal',  no: '4', zh: '高分武器', th: 'อาวุธลับ สถิติจริง & เกณฑ์ตรวจ' },
+    { id: 'lab',      no: '5', zh: '真题演练', th: 'ด่านโจทย์จริง 21 ข้อ' }
   ];
 
+  const SKILL_ORDER = ['listening', 'reading', 'writing', 'speaking', 'translation'];
   const SKILL_META = {
-    listening:   { zh: '听力', th: 'ฟัง',  c: '#1d4ed8' },
-    reading:     { zh: '阅读', th: 'อ่าน', c: '#0f766e' },
-    writing:     { zh: '写作', th: 'เขียน', c: '#b45309' },
-    speaking:    { zh: '口语', th: 'พูด',  c: '#6d28d9' },
-    translation: { zh: '翻译', th: 'แปล',  c: '#b91c1c' }
+    listening:   { zh: '听力', th: 'พาร์ตฟัง',   short: 'ฟัง',  c: '#1d4ed8' },
+    reading:     { zh: '阅读', th: 'พาร์ตอ่าน',  short: 'อ่าน', c: '#0f766e' },
+    writing:     { zh: '写作', th: 'พาร์ตเขียน', short: 'เขียน', c: '#b45309' },
+    speaking:    { zh: '口语', th: 'พาร์ตพูด',   short: 'พูด',  c: '#6d28d9' },
+    translation: { zh: '翻译', th: 'พาร์ตแปล',   short: 'แปล',  c: '#b91c1c' }
   };
+
+  const ARSENAL_SECS = [
+    { id: 'stats',        no: '4.1', zh: '语料统计', th: 'สถิติจริงจากคลังข้อสอบ (พร้อม %)' },
+    { id: 'scenes',       no: '4.2', zh: '高频场景', th: '10 ฉากทองคำพาร์ตฟัง' },
+    { id: 'skeletons',    no: '4.3', zh: '核心句式', th: '7 โครงสร้างเรียงคำ 完成句子' },
+    { id: 'collocations', no: '4.4', zh: '固定搭配', th: '18 คู่คำตายตัว 搭配 (HSK 4–6)' },
+    { id: 'bingju',       no: '4.5', zh: '六大病句', th: '6 โรคประโยคผิด 病句 (HSK 6)' },
+    { id: 'rubrics',      no: '4.6', zh: '评分标准', th: 'เกณฑ์ตรวจข้อเขียน & พูดทางการ' }
+  ];
+
+  const LAB_LV_FILTERS = [
+    { id: 'all', lbl: 'ทั้งหมด' },
+    { id: '1-3', lbl: 'HSK 1–3' },
+    { id: '4',   lbl: 'HSK 4' },
+    { id: '5-6', lbl: 'HSK 5–6' },
+    { id: '7-9', lbl: 'HSK 7–9' },
+    { id: 'spk', lbl: 'สอบพูด' }
+  ];
 
   /* ---------- Hand-Crafted Inline SVG Icons (Zero Emojis!) ---------- */
   const ICONS = {
-    map:     '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6z"/><path d="M9 3v15M15 6v15"/>',
-    layers:  '<path d="M12 3l9 4.5-9 4.5-9-4.5L12 3z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5L12 21l9-4.5"/>',
-    shield:  '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/><path d="M12 8v4"/><circle cx="12" cy="15.5" r=".7" fill="currentColor" stroke="none"/>',
-    award:   '<circle cx="12" cy="9" r="5"/><path d="M9 13.5L7.5 21l4.5-2.3L16.5 21 15 13.5"/>',
-    target:  '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>',
-    check:   '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-    cross:   '<path d="M6 6l12 12M18 6L6 18"/>',
-    alert:   '<path d="M12 3L2.5 19.5h19L12 3z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.8" r=".7" fill="currentColor" stroke="none"/>',
-    bulb:    '<path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.7.6 1 1.3 1 2.1h5c0-.8.3-1.5 1-2.1A6 6 0 0012 3z"/>',
-    book:    '<path d="M4 5.5A2.5 2.5 0 016.5 3H20v16H6.5A2.5 2.5 0 004 21V5.5z"/><path d="M4 18.5A2.5 2.5 0 016.5 16H20"/>',
-    arrowR:  '<path d="M5 12h14M13 6l6 6-6 6"/>',
-    eye:     '<path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
-    eyeOff:  '<path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 004.2 4.2"/><path d="M9.5 5.2A10.7 10.7 0 0112 5.5c6.2 0 10 6.5 10 6.5a17 17 0 01-4 4.5M6.3 6.3A16.5 16.5 0 002 12s3.8 6.5 10 6.5c1.5 0 2.9-.3 4.1-.9"/>',
-    filter:  '<path d="M3 5h18l-7 8v6l-4-2v-4L3 5z"/>',
-    retry:   '<path d="M4 12a8 8 0 102.3-5.6L4 8.7"/><path d="M4 4v4.7h4.7"/>',
-    chart:   '<path d="M4 20h16"/><rect x="6" y="11" width="3" height="6" rx="1"/><rect x="11" y="7" width="3" height="10" rx="1"/><rect x="16" y="4" width="3" height="13" rx="1"/>',
-    link:    '<path d="M10 14a4 4 0 010-5.7l2.5-2.5a4 4 0 015.7 5.7l-1.3 1.3"/><path d="M14 10a4 4 0 010 5.7l-2.5 2.5a4 4 0 01-5.7-5.7l1.3-1.3"/>',
-    exam:    '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
-    clip:    '<path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/>'
+    menu:       '<path d="M4 7h16M4 12h16M4 17h11"/>',
+    close:      '<path d="M6 6l12 12M18 6L6 18"/>',
+    check:      '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    cross:      '<path d="M6 6l12 12M18 6L6 18"/>',
+    arrowL:     '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    arrowR:     '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    eye:        '<path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff:     '<path d="M3 3l18 18"/><path d="M10.6 10.6a3 3 0 004.2 4.2"/><path d="M9.5 5.2A10.7 10.7 0 0112 5.5c6.2 0 10 6.5 10 6.5a17 17 0 01-4 4.5M6.3 6.3A16.5 16.5 0 002 12s3.8 6.5 10 6.5c1.5 0 2.9-.3 4.1-.9"/>',
+    play:       '<polygon points="6.5,4.5 19.5,12 6.5,19.5" fill="currentColor" stroke="none"/>',
+    pause:      '<rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor" stroke="none"/>',
+    replay:     '<path d="M4 12a8 8 0 102.3-5.6L4 8.7"/><path d="M4 4v4.7h4.7"/>',
+    headphones: '<path d="M4 14v-2a8 8 0 0116 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/>',
+    book:       '<path d="M4 5.5A2.5 2.5 0 016.5 3H20v16H6.5A2.5 2.5 0 004 21V5.5z"/><path d="M4 18.5A2.5 2.5 0 016.5 16H20"/>',
+    exam:       '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    bulb:       '<path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.5 10.9c.7.6 1 1.3 1 2.1h5c0-.8.3-1.5 1-2.1A6 6 0 0012 3z"/>',
+    shield:     '<path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z"/><path d="M12 8v4"/><circle cx="12" cy="15.5" r=".7" fill="currentColor" stroke="none"/>',
+    alert:      '<path d="M12 3L2.5 19.5h19L12 3z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.8" r=".7" fill="currentColor" stroke="none"/>',
+    settings:   '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3h.1a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8v.1a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>'
   };
-  const svg = (name, cls) => `<svg class="dc-ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+  const svg = (name, cls) => `<svg class="dc-ic${cls ? ' ' + cls : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
 
   /* Register VOL. 18 on Library Shelf & BOOK_META */
   if (typeof SHELF !== 'undefined' && !SHELF.some(b => b.id === ID)) {
-    SHELF.push({ id: ID, tag: 'Casebook', hz: '考题解码', th: 'แฟ้มผ่าตัดข้อสอบ & เปิดไต๋กับดัก', vol: '18', c: 'dark' });
+    SHELF.push({ id: ID, tag: 'Textbook', hz: '考题解码', th: 'คัมภีร์ผ่าข้อสอบ & เปิดไต๋กับดัก', vol: '18', c: 'dark' });
   }
   if (typeof BOOK_META !== 'undefined') {
     BOOK_META[ID] = {
-      vol: 'VOL. 18 · Casebook',
-      title: '考题解码 แฟ้มผ่าตัดข้อสอบ HSK',
+      vol: 'VOL. 18 · Textbook',
+      title: '考题解码 คัมภีร์ผ่าข้อสอบ HSK',
       toc: 0,
       pages: () => ['<div class="dc" id="dcRoot"></div>'],
       labels: ['1']
     };
   }
 
-  /* ---------- Persistent State (Store.d.decode) ---------- */
+  /* ---------- Persistent Reader State (Store.d.decode) ---------- */
   function dStore() {
     if (typeof Store === 'undefined' || !Store.d) {
-      return { tab: 'map', std: 'all', lv: 'all', sk: 'all', py: true, sz: 'md', mastered: {}, labAns: {} };
+      return {
+        tab: 'map', mapSel: 'overview', patSk: 'listening', patStd: 'all',
+        trapId: 'T_L1', arsSec: 'stats', labLv: 'all', labId: 'lab1',
+        py: true, sz: 'md', speed: 1, mastered: {}, labAns: {}
+      };
     }
     let s = Store.d.decode;
     if (!s || typeof s !== 'object') s = Store.d.decode = {};
     if (!s.tab || !TABS.some(t => t.id === s.tab)) s.tab = 'map';
-    if (!s.std) s.std = 'all';
-    if (!s.lv) s.lv = 'all';
-    if (!s.sk) s.sk = 'all';
+    if (!s.mapSel) s.mapSel = 'overview';
+    if (!s.patSk || !SKILL_ORDER.includes(s.patSk)) s.patSk = 'listening';
+    if (!s.patStd) s.patStd = 'all';
+    if (!s.trapId) s.trapId = 'T_L1';
+    if (!s.arsSec || !ARSENAL_SECS.some(a => a.id === s.arsSec)) s.arsSec = 'stats';
+    if (!s.labLv) s.labLv = 'all';
+    if (!s.labId) s.labId = 'lab1';
     if (s.py == null) s.py = true;
     if (!s.sz) s.sz = 'md';
+    if (s.speed !== 0.85 && s.speed !== 1) s.speed = 1;
     if (!s.mastered || typeof s.mastered !== 'object') s.mastered = {};
     if (!s.labAns || typeof s.labAns !== 'object') s.labAns = {};
     return s;
   }
   const saveState = () => { if (typeof Store !== 'undefined' && Store.d) Store.save(); };
-  const labHintOpen = new Set(); // per-question Thai hint toggle before answering
 
-  /* ---------- Longest-Match Chinese Word Tokenizer (Opens 5-Language Dict Sheet) ---------- */
+  /* Ephemeral UI flags (reset per session / question) */
+  let tocOpen = false;
+  const labScriptOpen = new Set(); // revealed Chinese script on Listen-First drills
+  const labHintOpen = new Set();   // revealed Thai hint before answering
+
+  /* ---------- Real Official Exam Audio Engine (Zero AI TTS!) ---------- */
+  const ClipPlayer = (function () {
+    let audio = null;
+    let active = null; // { id, pack, track, start, end, playing, loading }
+    let rafId = 0;
+    const urlCache = new Map(); // "pack:track" -> url
+
+    function fmtTime(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return `${m}:${r < 10 ? '0' : ''}${r}`;
+    }
+
+    async function resolveUrl(pack, track) {
+      const key = `${pack}:${track}`;
+      if (urlCache.has(key)) return urlCache.get(key);
+      const field = track === 'speaking' ? 'audioSpeaking' : 'audioWritten';
+
+      // 1. Already hydrated exam pack in memory (from VOL. 17 or prior LimuPack load)
+      if (window.OFFY_EXAM && window.OFFY_EXAM[pack] && window.OFFY_EXAM[pack].meta && window.OFFY_EXAM[pack].meta[field]) {
+        const u = window.OFFY_EXAM[pack].meta[field];
+        urlCache.set(key, u);
+        return u;
+      }
+
+      // 2. IndexedDB imported .limupack (works on GitHub Pages & mobile PWA offline!)
+      if (typeof LimuPack !== 'undefined' && LimuPack.load) {
+        try {
+          const hydrated = await LimuPack.load('exam', pack);
+          if (hydrated && hydrated.meta && hydrated.meta[field]) {
+            window.OFFY_EXAM = window.OFFY_EXAM || {};
+            window.OFFY_EXAM[pack] = hydrated;
+            const u = hydrated.meta[field];
+            urlCache.set(key, u);
+            return u;
+          }
+        } catch (e) {}
+      }
+
+      // 3. Direct local file fallback (localhost / file:// with audio/exam/*.mp3 on disk)
+      const localPath = `audio/exam/${pack}/${track}.mp3`;
+      urlCache.set(key, localPath);
+      return localPath;
+    }
+
+    function ensureAudio() {
+      if (audio) return audio;
+      audio = new Audio();
+      audio.preload = 'metadata';
+      audio.addEventListener('ended', () => finishClip());
+      audio.addEventListener('error', () => {
+        if (!active) return;
+        const cid = active.id;
+        // Clear cached URL in case user imports pack later
+        urlCache.delete(`${active.pack}:${active.track}`);
+        active.playing = false;
+        active.loading = false;
+        cancelRaf();
+        syncUI(cid, 0, Math.max(1, active.end - active.start), false, false, true);
+      });
+      return audio;
+    }
+
+    function cancelRaf() {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    }
+
+    function syncUI(cid, relSec, durSec, playing, loading, hasErr) {
+      const box = document.querySelector(`[data-dc-audio="${cid}"]`);
+      if (!box) return;
+      box.classList.toggle('is-playing', !!playing);
+      box.classList.toggle('is-loading', !!loading);
+      const btn = box.querySelector('[data-dc-aplay]');
+      if (btn) {
+        btn.innerHTML = playing ? svg('pause') : svg('play');
+        btn.setAttribute('aria-label', playing ? 'หยุดชั่วคราว' : 'เล่นเสียงข้อสอบจริง');
+      }
+      const fill = box.querySelector('[data-dc-afill]');
+      if (fill) {
+        const pct = durSec > 0 ? Math.min(100, Math.max(0, (relSec / durSec) * 100)) : 0;
+        fill.style.width = `${pct.toFixed(1)}%`;
+      }
+      const tm = box.querySelector('[data-dc-atime]');
+      if (tm) tm.textContent = `${fmtTime(relSec)} / ${fmtTime(durSec)}`;
+      const err = box.querySelector('[data-dc-aerr]');
+      if (err) err.hidden = !hasErr;
+    }
+
+    function finishClip() {
+      if (!active) return;
+      const cid = active.id;
+      const dur = Math.max(0.5, active.end - active.start);
+      active.playing = false;
+      active.loading = false;
+      if (audio) {
+        try { audio.pause(); } catch (e) {}
+      }
+      cancelRaf();
+      syncUI(cid, 0, dur, false, false, false);
+    }
+
+    function tick() {
+      if (!active || !active.playing || !audio) return;
+      const dur = Math.max(0.5, active.end - active.start);
+      const cur = audio.currentTime || active.start;
+      if (cur >= active.end - 0.05) {
+        finishClip();
+        return;
+      }
+      syncUI(active.id, Math.max(0, cur - active.start), dur, true, false, false);
+      rafId = requestAnimationFrame(tick);
+    }
+
+    function stop() {
+      cancelRaf();
+      if (audio) {
+        try { audio.pause(); } catch (e) {}
+      }
+      if (active) {
+        const prev = active;
+        active = null;
+        syncUI(prev.id, 0, Math.max(0.5, prev.end - prev.start), false, false, false);
+      }
+    }
+
+    async function playClip(spec, forceRestart) {
+      const a = ensureAudio();
+      const dur = Math.max(0.5, spec.end - spec.start);
+      const st = dStore();
+
+      // Same clip toggle pause / resume
+      if (active && active.id === spec.id && !forceRestart) {
+        if (active.playing) {
+          active.playing = false;
+          cancelRaf();
+          try { a.pause(); } catch (e) {}
+          syncUI(spec.id, Math.max(0, (a.currentTime || spec.start) - spec.start), dur, false, false, false);
+          return;
+        }
+        if (active.url && a.readyState >= 1) {
+          if (a.currentTime < spec.start || a.currentTime >= spec.end - 0.15) {
+            try { a.currentTime = spec.start; } catch (e) {}
+          }
+          a.playbackRate = st.speed || 1;
+          active.playing = true;
+          syncUI(spec.id, Math.max(0, a.currentTime - spec.start), dur, true, false, false);
+          try {
+            await a.play();
+            tick();
+          } catch (e) {
+            active.playing = false;
+            syncUI(spec.id, 0, dur, false, false, true);
+          }
+          return;
+        }
+      }
+
+      // Stop any previous clip cleanly
+      if (active && active.id !== spec.id) stop();
+
+      const token = { ...spec, playing: false, loading: true, url: null };
+      active = token;
+      syncUI(spec.id, 0, dur, false, true, false);
+
+      const url = await resolveUrl(spec.pack, spec.track);
+      if (active !== token) return; // cancelled while resolving
+      token.url = url;
+
+      const needLoad = a.getAttribute('data-dc-src') !== url;
+      if (needLoad) {
+        a.setAttribute('data-dc-src', url);
+        a.src = url;
+      }
+
+      const startPlayback = async () => {
+        if (active !== token) return;
+        try { a.currentTime = spec.start; } catch (e) {}
+        a.playbackRate = st.speed || 1;
+        token.loading = false;
+        token.playing = true;
+        syncUI(spec.id, 0, dur, true, false, false);
+        try {
+          await a.play();
+          tick();
+        } catch (e) {
+          if (active !== token) return;
+          token.playing = false;
+          syncUI(spec.id, 0, dur, false, false, true);
+        }
+      };
+
+      if (!needLoad && a.readyState >= 1) {
+        startPlayback();
+      } else {
+        const onMeta = () => {
+          a.removeEventListener('loadedmetadata', onMeta);
+          startPlayback();
+        };
+        a.addEventListener('loadedmetadata', onMeta);
+        try { a.load(); } catch (e) {}
+      }
+    }
+
+    function seek(spec, ratio) {
+      const clamped = Math.min(0.98, Math.max(0, ratio));
+      const dur = Math.max(0.5, spec.end - spec.start);
+      const target = spec.start + dur * clamped;
+      if (active && active.id === spec.id && audio && audio.readyState >= 1) {
+        try { audio.currentTime = target; } catch (e) {}
+        syncUI(spec.id, dur * clamped, dur, active.playing, false, false);
+      } else {
+        playClip(spec, true).then(() => {
+          if (active && active.id === spec.id && audio && audio.readyState >= 1) {
+            try { audio.currentTime = target; } catch (e) {}
+          }
+        });
+      }
+    }
+
+    function setSpeed(rate) {
+      if (audio) audio.playbackRate = rate;
+    }
+
+    return { playClip, stop, seek, setSpeed, fmtTime };
+  })();
+
+  function renderAudioPlayer(clipId, aud, label) {
+    if (!aud) return '';
+    const st = dStore();
+    const dur = Math.max(1, Math.round((aud.end || 0) - (aud.start || 0)));
+    const spd = st.speed === 0.85 ? '0.85x' : '1x';
+    return `<div class="dc-audio" data-dc-audio="${esc(clipId)}"
+      data-apack="${esc(aud.pack)}" data-atrack="${esc(aud.track)}"
+      data-astart="${aud.start}" data-aend="${aud.end}">
+      <button type="button" class="dc-aplay" data-dc-aplay="${esc(clipId)}" aria-label="เล่นเสียงข้อสอบจริง">${svg('play')}</button>
+      <div class="dc-amain">
+        <div class="dc-ameta">
+          <span class="dc-albl">${svg('headphones')} ${esc(label || 'เสียงข้อสอบจริง (ไฟล์ทางการ)')}</span>
+          <span class="dc-atime" data-dc-atime="${esc(clipId)}">0:00 / ${ClipPlayer.fmtTime(dur)}</span>
+        </div>
+        <div class="dc-atrack" data-dc-aseek="${esc(clipId)}" role="slider" aria-label="แถบเลื่อนเสียง">
+          <div class="dc-afill" data-dc-afill="${esc(clipId)}" style="width:0%"></div>
+        </div>
+      </div>
+      <div class="dc-actrls">
+        <button type="button" class="dc-abtn" data-dc-aspeed="${esc(clipId)}" title="สลับความเร็ว 0.85x / 1x">${spd}</button>
+        <button type="button" class="dc-abtn dc-abtn-ic" data-dc-areplay="${esc(clipId)}" title="ฟังซ้ำตั้งแต่ต้น" aria-label="ฟังซ้ำ">${svg('replay')}</button>
+      </div>
+      <div class="dc-aerr" data-dc-aerr="${esc(clipId)}" hidden>
+        ${svg('alert')}
+        <span>ยังไม่พบไฟล์เสียงในเครื่องนี้ — นำเข้าแพ็กข้อสอบ <code>.limupack</code> ในหน้าตั้งค่าเพื่อเปิดเสียงจริง</span>
+        <a class="dc-aerr-link" href="#/settings">${svg('settings')} ตั้งค่า</a>
+      </div>
+    </div>`;
+  }
+
+  /* ---------- Longest-Match Chinese Word Tokenizer + Verified Interlinear <ruby> ---------- */
   let _dictMap = null, _dictFive = false;
   function getDictMap() {
     const hasFive = typeof FIVE !== 'undefined' && FIVE.D && Array.isArray(FIVE.D.words) && FIVE.D.words.length > 0;
@@ -100,12 +394,9 @@
     return map;
   }
 
-  function isHanziCode(ch) { return ch >= 0x4e00 && ch <= 0x9fff; }
-  function isThaiCode(ch)  { return ch >= 0x0e00 && ch <= 0x0e7f; }
+  const isHanziCode = ch => ch >= 0x4e00 && ch <= 0x9fff;
+  const isThaiCode  = ch => ch >= 0x0e00 && ch <= 0x0e7f;
 
-  /** Render Chinese text with interlinear <ruby> Pinyin DIRECTLY ABOVE every Hanzi character,
-      uniform var(--hz) font for ALL Hanzi (even single chars not in dict!), clean var(--ui) for Thai runs,
-      and longest-match clickable tokens for the 5-language Dictionary Sheet! */
   function tokenizeZh(text, withRuby = true, clickable = true) {
     if (!text) return '';
     const s = String(text);
@@ -163,61 +454,46 @@
     return out;
   }
 
-  const isMostlyZh = s => {
-    const t = String(s || '');
-    const zh = (t.match(/[\u4e00-\u9fff]/g) || []).length;
-    const th = (t.match(/[\u0e00-\u0e7f]/g) || []).length;
-    return zh > 0 && zh >= th;
-  };
-
   function openWordSheet(zh, appId) {
     if (typeof Dict !== 'undefined' && Dict.detail) {
       const id = appId || (typeof WORDS !== 'undefined' && (WORDS.find(w => w.zh === zh) || {}).id);
       if (id) { Dict.detail(id); return; }
     }
-    toast(`คำว่า "${zh}" — สามารถค้นหาเพิ่มเติมได้ในคลังคำศัพท์`, { icon: 'info', ms: 2000 });
+    toast(`คำว่า "${zh}" — ค้นหาเพิ่มเติมได้ในคลังคำศัพท์`, { icon: 'info', ms: 2000 });
   }
 
-  /* ---------- Filtering Helpers ---------- */
-  function matchStd(itemStd, filterStd) {
-    if (filterStd === 'all') return true;
-    return itemStd === 'both' || itemStd === filterStd;
-  }
-  function matchLevel(levelsArr, filterLv) {
-    if (filterLv === 'all') return true;
-    const joined = Array.isArray(levelsArr) ? levelsArr.join(' ') : String(levelsArr || '');
-    if (filterLv === '1-3') return /(\b[123]\b|HSK\s*[123]|口语3|HSKK初)/i.test(joined);
-    if (filterLv === '4')   return /(\b4\b|HSK\s*4|口语[34][–-]6|口语4|HSKK中|中级)/i.test(joined);
-    if (filterLv === '5-6') return /(\b[56]\b|HSK\s*[56]|口语[34]?[–-]6|口语[56]|HSKK高|高级)/i.test(joined);
-    if (filterLv === '7-9') return /7[-–—]9/i.test(joined);
-    if (filterLv === 'spk') return /HSKK|口语/i.test(joined);
-    return true;
-  }
-  function matchSkill(itemSkill, filterSk) {
-    if (filterSk === 'all') return true;
-    return itemSkill === filterSk;
+  function grammarHref(gid) {
+    const m = /^g3-(\d)-/.exec(gid || '');
+    return `#/grammar/hsk${m ? m[1] : '3'}/${gid}`;
   }
 
-  function stdStamp(std) {
-    if (std === '2.0') return '<span class="dc-stamp v20">HSK 2.0</span>';
-    if (std === '3.0') return '<span class="dc-stamp v30">HSK 3.0</span>';
-    return '<span class="dc-stamp both">2.0 & 3.0</span>';
-  }
-  function skillTag(sk) {
-    const m = SKILL_META[sk] || { zh: sk, th: sk, c: '#334155' };
-    return `<span class="dc-sk-tag" style="--skc:${m.c}"><span class="hz" lang="zh-Hans">${esc(m.zh)}</span> · ${esc(m.th)}</span>`;
+  function stdLabel(std) {
+    if (std === '2.0') return 'HSK 2.0';
+    if (std === '3.0') return 'HSK 3.0';
+    return 'HSK 2.0 & 3.0';
   }
 
+  /* ---------- Routing Helpers (No Double Render) ---------- */
   function parseRoute() {
     if (typeof Router === 'undefined' || !Router.parse) return;
     const { name, args } = Router.parse(location.hash);
     if (name !== 'book' || args[0] !== ID) return;
+    const st = dStore();
+    const D = window.OFFY_DECODE;
     const t = args[1];
-    if (t && TABS.some(x => x.id === t)) dStore().tab = t;
+    const sub = args[2];
+    if (t && TABS.some(x => x.id === t)) st.tab = t;
+    if (sub && D) {
+      if (st.tab === 'map' && (sub === 'overview' || D.evolution.some(e => e.id === sub))) st.mapSel = sub;
+      else if (st.tab === 'patterns' && SKILL_ORDER.includes(sub)) st.patSk = sub;
+      else if (st.tab === 'traps' && D.traps.some(x => x.id === sub)) st.trapId = sub;
+      else if (st.tab === 'arsenal' && ARSENAL_SECS.some(x => x.id === sub)) st.arsSec = sub;
+      else if (st.tab === 'lab' && D.lab.some(x => x.id === sub)) { st.labLv = 'all'; st.labId = sub; }
+    }
   }
 
-  function syncHash(tab) {
-    const h = `#/book/decode/${tab}`;
+  function syncHash(tab, sub) {
+    const h = sub ? `#/book/decode/${tab}/${sub}` : `#/book/decode/${tab}`;
     if (location.hash === h) return;
     try { history.replaceState(null, '', h); } catch (e) {}
     if (typeof Router !== 'undefined' && Array.isArray(Router.stack) && Router.stack.length) {
@@ -225,579 +501,877 @@
     }
   }
 
-  /* ---------- Tab 1: 壹 · 2.0 vs 3.0 Diff Ledger ---------- */
-  function renderMapTab(D, st) {
-    const rows = D.evolution.filter(r => {
-      if (st.std === '2.0' && !r.v20) return false;
-      if (st.lv === '1-3' && !/HSK [123]$/.test(r.level)) return false;
-      if (st.lv === '4' && r.level !== 'HSK 4') return false;
-      if (st.lv === '5-6' && !/HSK [56]$/.test(r.level)) return false;
-      if (st.lv === '7-9' && !/7/.test(r.level)) return false;
-      if (st.lv === 'spk' && !/HSKK/.test(r.level)) return false;
-      return true;
-    });
-
-    const single = st.std === '2.0' || st.std === '3.0';
-    const cards = rows.map(r => {
-      const show20 = st.std !== '3.0';
-      const show30 = st.std !== '2.0';
-      const addList = (r.added || []).map(x => `<span class="dc-diff-add">+ เพิ่มใน 3.0: ${esc(x)}</span>`).join('');
-      const remList = (r.removed || []).map(x => `<span class="dc-diff-rem">− ตัดออก: ${esc(x)}</span>`).join('');
-
-      return `<article class="dc-evo-row">
-        <div class="dc-evo-head">
-          <span class="dc-evo-lv">${esc(r.level)}</span>
-          <span class="dc-evo-summary">${esc(r.keyChanges)}</span>
-        </div>
-        <div class="dc-evo-cols${single ? ' single' : ''}">
-          ${show20 ? `<div class="dc-evo-col v20">
-            <div class="dc-evo-col-h">
-              <span class="dc-stamp v20">HSK 2.0 (มาตรฐานเดิม)</span>
-              ${r.v20 ? `<b>${esc(r.v20.totalQ)} · ${esc(r.v20.min)}</b>` : '<b>ยังไม่มีในระบบ 2.0</b>'}
-            </div>
-            ${r.v20 ? `<p>${esc(r.v20.parts)}</p>
-              <div class="dc-chip-row">${r.v20.types.map(t => `<span class="dc-type-chip hz" lang="zh-Hans">${esc(t)}</span>`).join('')}</div>`
-              : '<p>ระดับขั้นสูงที่สร้างขึ้นใหม่ในมาตรฐาน HSK 3.0 (วัดครบ 5 ทักษะรวมแปลไทย→จีน)</p>'}
-          </div>` : ''}
-          ${show30 ? `<div class="dc-evo-col v30">
-            <div class="dc-evo-col-h">
-              <span class="dc-stamp v30">HSK 3.0 (ใหม่ 2025/2026)</span>
-              <b>${esc(r.v30.totalQ)} · ${esc(r.v30.min)}</b>
-            </div>
-            <p>${esc(r.v30.parts)}</p>
-            <div class="dc-chip-row">${r.v30.types.map(t => `<span class="dc-type-chip v30 hz" lang="zh-Hans">${esc(t)}</span>`).join('')}</div>
-          </div>` : ''}
-        </div>
-        ${(addList || remList) ? `<div class="dc-diff-strip">${addList}${remList}</div>` : ''}
-      </article>`;
-    }).join('');
-
-    return `<section class="dc-sec">
-      <div class="dc-sec-head">
-        <div>
-          <h3>${svg('map')} บทที่ 1 · ตารางเทียบวิวัฒนาการข้อสอบ HSK 1–9 & HSKK (2.0 vs 3.0)</h3>
-          <p>สรุปโครงสร้างจริงจาก 样卷 ทางการครบทุกระดับ + หลักสูตรปี 2025 กดกรอง 2.0 หรือ 3.0 เพื่อเจาะดูเฉพาะระบบได้ทันที</p>
-        </div>
-      </div>
-
-      <div class="dc-brief-grid">
-        <div class="dc-brief">
-          <b>${svg('bulb')} กฎ 80/20 ของคนเตรียมสอบยุคเปลี่ยนผ่าน</b>
-          <p><strong>80% ของกับดัก CTI ใน 2.0 และ 3.0 เหมือนกันเป๊ะ</strong> (คำหักมุมพาร์ตฟัง, ชนิดคำ/คู่คำ 搭配, ตัวลวงอ่านจับใจความ, ดูภาพแต่งประโยค) แปลว่าคลังข้อสอบเก่า HSK 2.0 (82 ชุด) ยังใช้ฝึกจับไต๋เพื่อไปสอบ HSK 3.0 ได้คุ้มสุด ๆ</p>
-        </div>
-        <div class="dc-brief red">
-          <b>${svg('alert')} 4 จุดเปลี่ยนใหญ่ของ HSK 3.0 ที่ต้องซ้อมเพิ่ม</b>
-          <p><strong>(1)</strong> HSK 2 เริ่มมีพาร์ตเขียน · <strong>(2)</strong> HSK 4 เพิ่ม <code>选句填空</code> + เรียงความ ≥80 字 · <strong>(3)</strong> HSK 5–6 ตัด <code>完成句子 / 病句 / 缩写</code> แทนด้วยเรียงย่อหน้า + ประกาศ/เรียงความ · <strong>(4)</strong> บังคับสอบพูด <code>口语</code> ตั้งแต่ HSK 3</p>
-        </div>
-      </div>
-
-      <div class="dc-evo-list">${cards || '<div class="dc-empty">ไม่พบระดับที่ตรงกับตัวกรอง ลองกด "ล้างกรอง" ด้านบนครับ</div>'}</div>
-
-      <div class="dc-bridge">
-        <div>
-          <b>พร้อมดูตัวอย่างโจทย์จริงและผ่าตัด 18 กับดักหรือยัง?</b>
-          <span>ทุกกับดักในบทที่ 3 ยกข้อสอบจริงพร้อมรหัสชุดมาขีดฆ่าตัวลวงด้วยหมึกแดงให้เห็นจะ ๆ</span>
-        </div>
-        <div class="dc-bridge-acts">
-          <button type="button" class="dc-btn red" data-dc-tab="traps">${svg('shield')} เปิดแฟ้ม 18 กับดัก CTI ${svg('arrowR')}</button>
-          <a class="dc-btn" href="#/book/exam">${svg('exam')} ห้องสอบจริง VOL. 17</a>
-        </div>
-      </div>
-    </section>`;
+  function currentSubKey(st) {
+    if (st.tab === 'map') return st.mapSel;
+    if (st.tab === 'patterns') return st.patSk;
+    if (st.tab === 'traps') return st.trapId;
+    if (st.tab === 'arsenal') return st.arsSec;
+    if (st.tab === 'lab') return st.labId;
+    return '';
   }
 
-  /* ---------- Tab 2: 贰 · 28 Patterns Monograph ---------- */
-  function renderPatternsTab(D, st) {
-    const items = D.patterns.filter(p => matchStd(p.std, st.std) && matchLevel(p.levels, st.lv) && matchSkill(p.skill, st.sk));
-    const groups = ['listening', 'reading', 'writing', 'speaking', 'translation'];
-
-    const html = groups.map(sk => {
-      const list = items.filter(x => x.skill === sk);
-      if (!list.length) return '';
-      const sm = SKILL_META[sk];
-      return `<div class="dc-pat-group">
-        <h4 class="dc-group-h" style="--skc:${sm.c}">
-          <span class="dc-group-pill"><span class="hz" lang="zh-Hans">${esc(sm.zh)}</span> · ${esc(sm.th)}</span>
-          <small>${list.length} แพทเทิร์นโจทย์</small>
-        </h4>
-        <div class="dc-pat-grid">
-          ${list.map(p => `<article class="dc-pat-card" style="--skc:${sm.c}">
-            <div class="dc-pat-top">
-              <div class="dc-pat-badges">
-                ${stdStamp(p.std)}
-                <span class="dc-lv-tag">ระดับ ${esc(p.levels.join(', '))}</span>
-              </div>
-              <span class="dc-code">${esc(p.id)}</span>
-            </div>
-            <h5 class="dc-pat-title">
-              <span class="hz" lang="zh-Hans">${esc(p.zh)}</span>
-              <small>${esc(p.th)}</small>
-            </h5>
-            ${p.sample ? `<div class="dc-pat-sample"><b>ตัวอย่างจริง · ${esc(p.sample.src)}</b><span>${tokenizeZh(p.sample.zh)}</span></div>` : ''}
-            <div class="dc-pat-tests"><strong>สิ่งที่ข้อสอบวัด:</strong> ${esc(p.tests)}</div>
-            <ol class="dc-steps">
-              ${p.steps.map(s => `<li>${esc(s)}</li>`).join('')}
-            </ol>
-            <div class="dc-pat-foot">
-              <span class="dc-foot-lbl">กับดักที่ซ่อนอยู่ในโจทย์นี้ (คลิกเพื่อวาร์ปไปแฟ้มผ่าตัด)</span>
-              <div class="dc-trap-links">
-                ${(p.traps || []).map(tid => {
-                  const tObj = D.traps.find(x => x.id === tid);
-                  return `<button type="button" class="dc-trap-chip" data-dc-jump-trap="${esc(tid)}" title="${tObj ? esc(tObj.th) : ''}">${svg('shield')} ${esc(tid)}${tObj ? ` · <span class="hz" lang="zh-Hans">${esc(tObj.zh.split('（')[0])}</span>` : ''}</button>`;
-                }).join('')}
-              </div>
-            </div>
-          </article>`).join('')}
-        </div>
-      </div>`;
-    }).join('');
-
-    return `<section class="dc-sec">
-      <div class="dc-sec-head">
-        <div>
-          <h3>${svg('layers')} บทที่ 2 · สารานุกรม 28 แพทเทิร์นโจทย์ (${items.length} / ${D.patterns.length} 题型)</h3>
-          <p>ทุกแบบโจทย์มีตัวอย่างหน้าตาข้อสอบจริง + สูตรทำ 3 ขั้น + ปุ่มวาร์ปไปดูกระบวนการหลอกของ CTI ทันที</p>
-        </div>
-      </div>
-      ${html || '<div class="dc-empty">ไม่พบแพทเทิร์นที่ตรงกับตัวกรอง ลองกด "ล้างกรอง" ด้านบนครับ</div>'}
-    </section>`;
-  }
-
-  /* ---------- Tab 3: 叁 · 18 CTI Trap Case Dossiers (With Real Exam Specimen Clippings!) ---------- */
-  function renderTrapsTab(D, st) {
-    const items = D.traps.filter(t => matchStd(t.std, st.std) && matchLevel(t.levels, st.lv) && matchSkill(t.skill, st.sk));
+  /* ---------- Left Table of Contents Rail ---------- */
+  function renderTocRail(D, st) {
     const mCount = Object.values(st.mastered).filter(Boolean).length;
+    const lRight = D.lab.filter(q => st.labAns[q.id] === q.ans).length;
 
-    const cards = items.map((tr, idx) => {
-      const done = !!st.mastered[tr.id];
-      const ex = tr.example || null;
-      const caseNum = String(idx + 1).padStart(2, '0');
+    const renderSubList = tabId => {
+      if (st.tab !== tabId) return '';
 
-      const optsHtml = (ex && Array.isArray(ex.opts) && ex.opts.length)
-        ? `<div class="dc-spec-opts">${ex.opts.map((o, oi) => {
-            const isAns = oi === ex.ansIdx;
-            const isBait = oi === ex.baitIdx;
-            const cls = `dc-spec-opt${isAns ? ' is-ans' : isBait ? ' is-bait' : ''}`;
-            const tag = isAns
-              ? '<span class="dc-mark-tag ans">เฉลยจริง</span>'
-              : isBait
-                ? '<span class="dc-mark-tag bait">เหยื่อล่อ</span>'
-                : '';
-            return `<div class="${cls}"><span class="dc-opt-txt">${tokenizeZh(o, true)}</span>${tag}</div>`;
-          }).join('')}</div>`
-        : '';
+      if (tabId === 'map') {
+        return `<ul class="dc-toc-sub">
+          <li><button type="button" class="dc-toc-item${st.mapSel === 'overview' ? ' on' : ''}" data-dc-map="overview">ภาพรวมทุกระดับ & วิธีใช้เล่มนี้</button></li>
+          ${D.evolution.map(r => `<li><button type="button" class="dc-toc-item${st.mapSel === r.id ? ' on' : ''}" data-dc-map="${esc(r.id)}">${esc(r.level)}</button></li>`).join('')}
+        </ul>`;
+      }
 
-      return `<article class="dc-case${done ? ' is-done' : ''}" id="dcTrap_${esc(tr.id)}">
-        <div class="dc-case-head">
-          <div class="dc-case-meta">
-            <span class="dc-case-no">CASE ${caseNum} · ${esc(tr.id)}</span>
-            ${skillTag(tr.skill)}
-            ${stdStamp(tr.std)}
-            <span class="dc-lv-tag">ระดับ ${esc(tr.levels.join(', '))}</span>
+      if (tabId === 'patterns') {
+        return `<ul class="dc-toc-sub">
+          ${SKILL_ORDER.map(sk => {
+            const cnt = D.patterns.filter(p => p.skill === sk).length;
+            const m = SKILL_META[sk];
+            return `<li><button type="button" class="dc-toc-item${st.patSk === sk ? ' on' : ''}" data-dc-patsk="${sk}">
+              <span>${esc(m.th)}</span><span class="dc-toc-cnt">${cnt}</span>
+            </button></li>`;
+          }).join('')}
+        </ul>`;
+      }
+
+      if (tabId === 'traps') {
+        const groups = [
+          { lbl: 'พาร์ตฟัง (01–06)', skills: ['listening'] },
+          { lbl: 'พาร์ตอ่าน (07–12)', skills: ['reading'] },
+          { lbl: 'พาร์ตเขียน (13–15)', skills: ['writing'] },
+          { lbl: 'พาร์ตพูด & แปล (16–18)', skills: ['speaking', 'translation'] }
+        ];
+        return `<div class="dc-toc-groups">
+          ${groups.map(g => {
+            const items = D.traps.filter(t => g.skills.includes(t.skill));
+            return `<div class="dc-toc-grp">
+              <div class="dc-toc-glbl">${esc(g.lbl)}</div>
+              <ul class="dc-toc-sub">
+                ${items.map(t => {
+                  const idx = D.traps.indexOf(t) + 1;
+                  const done = !!st.mastered[t.id];
+                  const hasAud = !!(t.example && t.example.audio);
+                  return `<li><button type="button" class="dc-toc-item${st.trapId === t.id ? ' on' : ''}${done ? ' done' : ''}" data-dc-trap="${esc(t.id)}">
+                    <span class="dc-toc-no">${String(idx).padStart(2, '0')}</span>
+                    <span class="dc-toc-txt">${esc(t.zh)}</span>
+                    ${hasAud ? `<span class="dc-toc-ico" title="มีเสียงข้อสอบจริง">${svg('headphones')}</span>` : ''}
+                    ${done ? `<span class="dc-toc-chk" title="เข้าใจแล้ว">${svg('check')}</span>` : ''}
+                  </button></li>`;
+                }).join('')}
+              </ul>
+            </div>`;
+          }).join('')}
+        </div>`;
+      }
+
+      if (tabId === 'arsenal') {
+        return `<ul class="dc-toc-sub">
+          ${ARSENAL_SECS.map(a => `<li><button type="button" class="dc-toc-item${st.arsSec === a.id ? ' on' : ''}" data-dc-ars="${a.id}">
+            <span class="dc-toc-no">${a.no}</span>
+            <span class="dc-toc-txt">${esc(a.th)}</span>
+          </button></li>`).join('')}
+        </ul>`;
+      }
+
+      if (tabId === 'lab') {
+        const filtered = getFilteredLab(D, st);
+        return `<div class="dc-toc-lab">
+          <div class="dc-toc-fgrid">
+            ${LAB_LV_FILTERS.map(f => `<button type="button" class="dc-toc-fpill${st.labLv === f.id ? ' on' : ''}" data-dc-lablv="${f.id}">${esc(f.lbl)}</button>`).join('')}
           </div>
-          <button type="button" class="dc-mast-btn${done ? ' on' : ''}" data-dc-mast="${esc(tr.id)}">
-            ${svg('check')} <span>${done ? 'ปิดคดีนี้แล้ว' : 'บันทึกว่าเข้าใจ'}</span>
-          </button>
-        </div>
-
-        <h4 class="dc-case-title">
-          <span class="hz" lang="zh-Hans">${esc(tr.zh)}</span>
-          <small>${esc(tr.th)}</small>
-        </h4>
-
-        ${tr.corpusEvidence ? `<div class="dc-ev-strip">${svg('chart')} <span><strong>หลักฐานจากคลังข้อสอบจริง:</strong> ${esc(tr.corpusEvidence)}</span></div>` : ''}
-
-        <div class="dc-case-cols">
-          <div class="dc-case-box bait">
-            <div class="dc-box-h">${svg('alert')} กลไกวางล่อของคนออกข้อสอบ</div>
-            <p>${esc(tr.mechanism)}</p>
+          <div class="dc-toc-qgrid">
+            ${filtered.map(q => {
+              const gNo = D.lab.indexOf(q) + 1;
+              const picked = st.labAns[q.id];
+              const cls = picked == null ? '' : (picked === q.ans ? ' ok' : ' bad');
+              return `<button type="button" class="dc-qcell${st.labId === q.id ? ' on' : ''}${cls}" data-dc-lab="${esc(q.id)}" data-dc-qcell="${esc(q.id)}" title="ข้อ ${gNo} · ${esc(q.lv)}">
+                <span>${String(gNo).padStart(2, '0')}</span>
+                ${q.audio ? '<i class="dc-qaud" aria-hidden="true"></i>' : ''}
+              </button>`;
+            }).join('')}
           </div>
-          <div class="dc-case-box counter">
-            <div class="dc-box-h">${svg('bulb')} สูตรจับพิรุธใน 5 วินาที</div>
-            <p>${esc(tr.counter)}</p>
-          </div>
-        </div>
-
-        ${(tr.signals && tr.signals.length) ? `<div class="dc-sig-row">
-          <span class="dc-sig-lbl">คำสัญญาณอันตราย:</span>
-          ${tr.signals.map(sg => typeof sg === 'object'
-            ? `<span class="dc-sig-pill"><span class="hz" lang="zh-Hans">${tokenizeZh(sg.zh)}</span><small>${esc(sg.note)}</small></span>`
-            : `<span class="dc-sig-pill"><span>${esc(sg)}</span></span>`).join('')}
-        </div>` : ''}
-
-        ${ex ? `<div class="dc-slip">
-          <div class="dc-slip-bar">
-            <span class="dc-slip-src">${svg('clip')} 真题切片 · ${esc(ex.source)}</span>
-            <span class="dc-slip-hint">แตะคำจีนเปิดดิก 5 ภาษาได้ทุกคำ</span>
-          </div>
-          <div class="dc-slip-zh">${tokenizeZh(ex.zh, true)}</div>
-          <div class="dc-slip-th">${esc(ex.th)}</div>
-          ${optsHtml}
-          <div class="dc-aut-split">
-            <div class="dc-note-red"><b>${svg('cross')} จุดที่ผู้สอบโดนหลอก:</b> ${esc(ex.bait)}</div>
-            <div class="dc-note-jade"><b>${svg('check')} จุดเฉลยแท้ (红笔批注):</b> ${esc(ex.answer)}</div>
-          </div>
-        </div>` : ''}
-
-        ${(tr.gids && tr.gids.length) ? `<div class="dc-glinks">
-          <span class="dc-sig-lbl">ไวยากรณ์ต้นตอ (Grammar Book):</span>
-          ${tr.gids.map(g => `<a class="dc-glink" href="#/book/grammar/${esc(g.id)}">${svg('book')} ${esc(g.id)} · <span>${esc(g.lbl)}</span> ${svg('arrowR')}</a>`).join('')}
-        </div>` : ''}
-      </article>`;
-    }).join('');
-
-    return `<section class="dc-sec">
-      <div class="dc-sec-head">
-        <div>
-          <h3>${svg('shield')} บทที่ 3 · แฟ้มผ่าตัด 18 กับดัก CTI (${items.length} / ${D.traps.length} คดี · ปิดคดีแล้ว <span data-dc-mcount>${mCount}</span>/${D.traps.length})</h3>
-          <p>ทุกคดีแปะกระดาษข้อสอบจริง (真题切片) พร้อมรอยขีดฆ่าเหยื่อล่อด้วยหมึกแดงและชี้จุดเฉลยทางการทีละข้อ</p>
-        </div>
-      </div>
-      <div class="dc-trap-list">${cards || '<div class="dc-empty">ไม่พบกับดักที่ตรงกับตัวกรอง ลองกด "ล้างกรอง" ด้านบนครับ</div>'}</div>
-    </section>`;
-  }
-
-  /* ---------- Tab 4: 肆 · Arsenal, All 4 Corpus Charts & Official Rubrics ---------- */
-  function renderArsenalTab(D) {
-    const S = D.stats;
-    const A = D.arsenal;
-    const barList = (pairs, color, wide, zhLabels) => {
-      const mx = Math.max(1, ...pairs.map(p => p[1]));
-      return `<div class="dc-bars">${pairs.map(([w, c]) => `<div class="dc-bar-row${wide ? ' wide' : ''}">
-        <span class="dc-bar-lbl${zhLabels ? ' hz' : ''}"${zhLabels ? ' lang="zh-Hans"' : ''}>${zhLabels ? tokenizeZh(w) : esc(w)}</span>
-        <div class="dc-bar-track"><span style="width:${Math.round(c / mx * 100)}%;background:${color}"></span></div>
-        <b class="dc-bar-val">${c}</b>
-      </div>`).join('')}</div>`;
+          ${Object.keys(st.labAns).length ? `<button type="button" class="dc-toc-reset" data-dc-lab-reset="1">${svg('replay')} รีเซ็ตคำตอบทั้งหมด</button>` : ''}
+        </div>`;
+      }
+      return '';
     };
 
-    const skelMax = Math.max(1, ...A.arrangeSkeletons.map(x => x.count));
-
-    return `<section class="dc-sec">
-      <div class="dc-sec-head">
-        <div>
-          <h3>${svg('award')} บทที่ 4 · อาวุธลับความถี่สูง & เกณฑ์ให้คะแนนทางการ</h3>
-          <p>สถิติจริงครบ 4 ชุดจาก 151 PDF + 10 ฉากทองคำ + 7 โครงสร้างเรียงคำ + 18 คู่คำ 搭配 + 6 โรค病句จาก H61001 จริง + รูบริก HSK/HSKK-pingfen</p>
+    return `<aside class="dc-rail${tocOpen ? ' open' : ''}" id="dcRail" aria-label="สารบัญหนังสือ">
+      <div class="dc-rail-hd">
+        <div class="dc-rail-brand">
+          <span class="dc-rail-vol">VOL. 18</span>
+          <strong class="hz" lang="zh-Hans">考题解码</strong>
         </div>
+        <button type="button" class="dc-rail-close" data-dc-toc="0" aria-label="ปิดสารบัญ">${svg('close')}</button>
       </div>
 
-      <!-- 4 Empirical Corpus Frequency Charts (2x2 Monograph Grid) -->
-      <div class="dc-ars-grid2">
-        <div class="dc-slab">
-          <h4 class="dc-slab-h">${svg('chart')} คำหักมุมพาร์ตฟังที่ออกบ่อยสุด (คลัง HSK 4)</h4>
-          <p class="dc-slab-sub">ได้ยินคำเหล่านี้เมื่อไร หูผึ่งรอฟังประโยคถัดไปทันที — คำตอบจริงอยู่ข้างหลัง!</p>
-          ${barList(S.hsk4Twist, 'var(--dc-red)', false, true)}
-        </div>
-        <div class="dc-slab">
-          <h4 class="dc-slab-h">${svg('chart')} คำยึดโยงท็อป 10 ในเรียงประโยค / เติมประโยค</h4>
-          <p class="dc-slab-sub">สรรพนาม 这 / 他 / 它 / 那 / 她 ครอง 5 อันดับแรก — ห้ามเอาขึ้นประโยคเปิดเรื่อง!</p>
-          ${barList(S.hsk4OrderAnchors, 'var(--dc-cobalt)', false, true)}
-        </div>
-      </div>
+      <nav class="dc-toc-nav">
+        ${TABS.map(t => `<div class="dc-toc-ch${st.tab === t.id ? ' active' : ''}">
+          <button type="button" class="dc-toc-chbtn${st.tab === t.id ? ' on' : ''}" data-dc-tab="${t.id}">
+            <span class="dc-ch-no">บท ${t.no}</span>
+            <span class="dc-ch-name">${esc(t.th)}</span>
+          </button>
+          ${renderSubList(t.id)}
+        </div>`).join('')}
+      </nav>
 
-      <div class="dc-ars-grid2">
-        <div class="dc-slab">
-          <h4 class="dc-slab-h">${svg('chart')} 7 แนวคำถามพาร์ตฟังที่ออกบ่อยที่สุด (ครั้ง)</h4>
-          <p class="dc-slab-sub">คำถามเวลา·ตัวเลข·ราคา ครองอันดับ 1 (102 ครั้ง) รองลงมาคือสรุปรายละเอียดและสาเหตุ</p>
-          ${barList(S.hsk4ListenStems, 'var(--dc-ink)', true, false)}
+      <div class="dc-rail-ft">
+        <div class="dc-rail-stat">
+          <span>เข้าใจกับดัก</span><strong data-dc-mcount="1">${mCount} / ${D.traps.length}</strong>
         </div>
-        <div class="dc-slab">
-          <h4 class="dc-slab-h">${svg('chart')} 5 แนวคำถามพาร์ตอ่านที่ออกบ่อยที่สุด (ครั้ง)</h4>
-          <p class="dc-slab-sub">ระวัง! คำถามกลับด้าน (不正确 / 没提到) พุ่งขึ้นอันดับ 1 แซงใจความหลัก!</p>
-          ${barList(S.hsk4ReadStems, 'var(--dc-jade)', true, false)}
+        <div class="dc-rail-stat">
+          <span>ด่านโจทย์จริง</span><strong data-dc-lcount="1">${lRight} / ${D.lab.length}</strong>
         </div>
+        <a class="dc-rail-exam" href="#/book/exam">${svg('exam')} ไปห้องจำลองสอบ (VOL. 17)</a>
       </div>
-
-      <!-- 10 Golden Listening Scenes -->
-      <div class="dc-slab">
-        <h4 class="dc-slab-h">${svg('target')} แผนที่ 10 ฉากทองคำพาร์ตฟัง (เดาสถานที่ได้ใน 2 วินาที)</h4>
-        <p class="dc-slab-sub">แตะคำศัพท์จีนทุกคำเพื่อเปิดพจนานุกรม 5 ภาษาพร้อมเสียงอ่าน</p>
-        <div class="dc-scene-grid">
-          ${A.goldenScenes.map(sc => `<div class="dc-scene-card">
-            <div class="dc-scene-name">${esc(sc.scene)}</div>
-            <div class="dc-chip-row">${sc.clues.map(w => `<span class="dc-clue-chip hz" lang="zh-Hans">${tokenizeZh(w)}</span>`).join('')}</div>
-          </div>`).join('')}
-        </div>
-      </div>
-
-      <!-- 7 Arrange Skeletons -->
-      <div class="dc-slab">
-        <h4 class="dc-slab-h">${svg('layers')} 7 โครงสร้างทองคำของ 完成句子 (สแกนจริง HSK 4 จำนวน ${S.arrangeTotal4} ข้อ + HSK 3 จำนวน ${S.arrangeTotal3} ข้อ)</h4>
-        <p class="dc-slab-sub">กว่า 70% ของข้อสอบเรียงคำทั้งหมดวนอยู่ใน 7 โครงสร้างนี้ — ล็อกแกนก่อนเสียบคำอื่นเสมอ!</p>
-        <div class="dc-skel-list">
-          ${A.arrangeSkeletons.map(sk => `<div class="dc-skel-row">
-            <div class="dc-skel-top">
-              <b>${esc(sk.name)}</b>
-              <span class="dc-skel-cnt">พบ ${sk.count} ข้อ</span>
-            </div>
-            <div class="dc-bar-track sm"><span style="width:${Math.round(sk.count / skelMax * 100)}%;background:var(--dc-amber)"></span></div>
-            <div class="dc-skel-f"><strong>สูตรวางคำ:</strong> ${esc(sk.formula)}</div>
-            <div class="dc-skel-ex">
-              <span><span class="hz" lang="zh-Hans">${tokenizeZh(sk.ex)}</span>${sk.src ? `<span class="dc-skel-src">[${esc(sk.src)}]</span>` : ''}</span>
-              <a class="dc-glink sm" href="#/book/grammar/${esc(sk.gid)}">${svg('book')} ${esc(sk.gid)} ${svg('arrowR')}</a>
-            </div>
-          </div>`).join('')}
-        </div>
-      </div>
-
-      <!-- 18 Collocations -->
-      <div class="dc-slab">
-        <h4 class="dc-slab-h">${svg('link')} 18 คู่คำ 固定搭配 ที่ออกหลอกซ้ำบ่อยที่สุด (HSK 4–6)</h4>
-        <p class="dc-slab-sub">ท่องเป็นคู่กริยา+กรรม จะตัดช้อยส์ R1 ได้เร็วขึ้น 2 เท่า</p>
-        <div class="dc-coll-grid">
-          ${A.topCollocations.map(c => `<div class="dc-coll-item">
-            <div class="dc-coll-top">
-              <span class="dc-coll-zh">${tokenizeZh(c.zh, true)}</span>
-              <span class="dc-lv-tag">HSK ${esc(c.lv)}</span>
-            </div>
-            <div class="dc-coll-th">${esc(c.th)}</div>
-            <div class="dc-coll-note">${esc(c.note)}</div>
-          </div>`).join('')}
-        </div>
-      </div>
-
-      <!-- 6 Real H61001 Bingju Illnesses -->
-      <div class="dc-slab">
-        <h4 class="dc-slab-h">${svg('alert')} 6 โรคประจำตัวของประโยคผิดไวยากรณ์ (ยกตัวอย่างจริงจาก HSK 6 H61001)</h4>
-        <p class="dc-slab-sub">ทุกโรคมีทั้งประโยคป่วยจริงจากข้อสอบและประโยคที่แก้หายแล้ว 100%</p>
-        <div class="dc-bj-grid">
-          ${A.bingjuSix.map(b => `<div class="dc-bj-card">
-            <div class="dc-bj-h">
-              <span class="dc-case-no">โรคที่ ${esc(b.code)}</span>
-              <b class="hz" lang="zh-Hans">${esc(b.zh)}</b>
-              <small>${esc(b.th)}</small>
-            </div>
-            ${b.src ? `<div class="dc-bj-src">${svg('clip')} ${esc(b.src)}</div>` : ''}
-            <div class="dc-note-red"><b>${svg('cross')} ประโยคป่วย:</b> <span class="hz" lang="zh-Hans">${tokenizeZh(b.bad)}</span></div>
-            <div class="dc-note-jade"><b>${svg('check')} แก้หายแล้ว:</b> <span class="hz" lang="zh-Hans">${tokenizeZh(b.fix)}</span></div>
-          </div>`).join('')}
-        </div>
-      </div>
-
-      <!-- Official Scoring Rubrics -->
-      <div class="dc-ars-grid2">
-        <div class="dc-slab">
-          <h4 class="dc-slab-h">${svg('award')} เกณฑ์ให้คะแนนข้อเขียนทางการ (HSK-pingfen.pdf)</h4>
-          <ul class="dc-rub-list">${A.officialRubrics.writing.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
-        </div>
-        <div class="dc-slab">
-          <h4 class="dc-slab-h">${svg('award')} เกณฑ์ให้คะแนนสอบพูดทางการ (HSKK-pingfen.pdf)</h4>
-          <ul class="dc-rub-list">${A.officialRubrics.speaking.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
-        </div>
-      </div>
-    </section>`;
+    </aside>`;
   }
 
-  /* ---------- Tab 5: 伍 · Real Exam Trap Lab (19 Drills · ZERO Spoilers!) ---------- */
-  function renderLabTab(D, st) {
-    const items = D.lab.filter(q => matchStd(q.std, st.std) && matchLevel(q.lv, st.lv) && matchSkill(q.skill, st.sk));
-    const total = D.lab.length;
-    const answered = Object.keys(st.labAns).length;
-    const correct = D.lab.filter(q => st.labAns[q.id] === q.ans).length;
+  /* ---------- Chapter 1: 2.0 vs 3.0 & Passing Scores ---------- */
+  function renderMapChapter(D, st) {
+    if (st.mapSel === 'overview') {
+      return `<article class="dc-doc">
+        <header class="dc-doc-hd">
+          <div class="dc-eyebrow">บทที่ 1 · แผนที่โครงสร้างข้อสอบ & เกณฑ์สอบผ่าน</div>
+          <h2 class="dc-h1"><span class="hz" lang="zh-Hans">考题解码</span> · คัมภีร์ผ่าข้อสอบ HSK ฉบับอ่านก่อนลงสนาม</h2>
+          <p class="dc-lead">${esc(D.meta.subtitle)}</p>
+        </header>
 
-    const cards = items.map((q, idx) => {
-      const picked = st.labAns[q.id];
-      const hasPick = picked != null;
-      const isRight = hasPick && picked === q.ans;
-      const trObj = D.traps.find(x => x.id === q.trap);
-      const showTh = hasPick || labHintOpen.has(q.id);
-      const stemZhClass = isMostlyZh(q.stemZh) ? 'dc-lab-stem hz' : 'dc-lab-stem ui-txt';
+        <section class="dc-sec">
+          <h3 class="dc-h2">3 ขั้นตอนอ่านเล่มนี้ก่อนไปทำข้อสอบจริง</h3>
+          <ol class="dc-roadmap">
+            <li>
+              <strong>ขั้นที่ 1 · รู้สนามสอบและเกณฑ์ผ่าน (บทที่ 1–2)</strong>
+              <p>เช็กให้ขาดว่าระดับที่จะสอบใช้ระบบ 2.0 หรือ 3.0 มีกี่พาร์ต กี่ข้อ และต้องเก็บกี่คะแนนถึงผ่าน</p>
+            </li>
+            <li>
+              <strong>ขั้นที่ 2 · อ่านบทผ่า 18 กับดักพร้อมฟังเสียงจริง (บทที่ 3–4)</strong>
+              <p>เรียนรู้กลไกหลอกของผู้ออกข้อสอบ CTI ทีละคดี พร้อมฟังเสียงจากสนามสอบจริงและดูเหตุผลครบทั้ง 4 ตัวเลือก A–D</p>
+            </li>
+            <li>
+              <strong>ขั้นที่ 3 · ลงด่านโจทย์จริง 21 ข้อแบบไม่สปอยล์ (บทที่ 5)</strong>
+              <p>ฝึกจับไต๋จากโจทย์จริง HSK 2–9 และ HSKK โดยพาร์ตฟังจะซ่อนสคริปต์ก่อนให้ฝึกหูเหมือนวันสอบจริง แล้วค่อยเปิดเฉลยผ่าทุกตัวเลือก</p>
+            </li>
+          </ol>
+        </section>
 
-      return `<article class="dc-lab-card${hasPick ? (isRight ? ' ok' : ' bad') : ''}" data-dc-labcard="${esc(q.id)}">
-        <div class="dc-lab-top">
-          <span class="dc-lab-no">ด่าน ${String(idx + 1).padStart(2, '0')}</span>
-          ${skillTag(q.skill)}
-          ${stdStamp(q.std)}
-          <span class="dc-lv-tag">${esc(q.lv)}</span>
-          <span class="dc-lab-stat" data-dc-lstat="${esc(q.id)}">${hasPick ? (isRight ? `${svg('check')} จับไต๋สำเร็จ!` : `${svg('cross')} ติดกับดักแล้ว!`) : 'ยังไม่ตอบ'}</span>
-        </div>
-
-        <div class="dc-lab-stembox">
-          <div class="${stemZhClass}">${tokenizeZh(q.stemZh, true)}</div>
-          <div class="dc-lab-hint-row" data-dc-hrow="${esc(q.id)}"${hasPick ? ' hidden' : ''}>
-            <button type="button" class="dc-hint-btn" data-dc-hint="${esc(q.id)}">${svg(showTh ? 'eyeOff' : 'eye')} ${showTh ? 'ซ่อนคำแปลไทย' : 'ขอดูคำแปลไทย (ตัวช่วย)'}</button>
+        <section class="dc-sec">
+          <h3 class="dc-h2">ตารางเทียบโครงสร้าง HSK 2.0 vs 3.0 และเกณฑ์สอบผ่านทุกระดับ</h3>
+          <p class="dc-note">คลิกที่ระดับใดก็ได้ในตารางหรือสารบัญด้านซ้ายเพื่ออ่านเจาะลึกแบบละเอียด</p>
+          <div class="dc-tbl-wrap">
+            <table class="dc-tbl">
+              <thead>
+                <tr>
+                  <th>ระดับ</th>
+                  <th>ระบบ 2.0 (เดิม)</th>
+                  <th>ระบบ 3.0 (ใหม่)</th>
+                  <th>เกณฑ์ผ่าน & จุดเปลี่ยนสำคัญ</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${D.evolution.map(r => `<tr class="dc-tbl-click" data-dc-map="${esc(r.id)}">
+                  <td class="dc-tbl-lv"><strong>${esc(r.level)}</strong></td>
+                  <td>${r.v20 ? `${esc(r.v20.totalQ)} · ${esc(r.v20.min)}` : '<span class="dc-muted">ยังไม่มีใน 2.0</span>'}</td>
+                  <td>${esc(r.v30.totalQ)} · ${esc(r.v30.min)}</td>
+                  <td>
+                    <div class="dc-tbl-pass">${esc(r.passScore)}</div>
+                    <div class="dc-tbl-diff">${esc(r.keyChanges)}</div>
+                  </td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
           </div>
-          <div class="dc-slip-th" data-dc-lth="${esc(q.id)}"${showTh ? '' : ' hidden'}>${esc(q.stemTh)}</div>
-        </div>
+        </section>
 
-        <div class="dc-lab-opts">
-          ${q.opts.map((o, oi) => {
-            let cls = 'dc-lab-opt';
-            if (hasPick) {
-              if (oi === q.ans) cls += ' right';
-              else if (oi === picked) cls += ' wrong';
-            }
-            return `<button type="button" class="${cls}" data-dc-pick="${esc(q.id)}:${oi}"><span class="dc-opt-txt">${tokenizeZh(o, true, false)}</span></button>`;
-          }).join('')}
-        </div>
-
-        <div class="dc-lab-exp" data-dc-lexp="${esc(q.id)}"${hasPick ? '' : ' hidden'}>
-          <div class="dc-lab-exp-h">
-            <span>${svg('shield')} ผ่าตัดกับดัก: ${esc(q.trap)}${trObj ? ` · <span class="hz" lang="zh-Hans">${esc(trObj.zh)}</span>` : ''}</span>
-            ${q.source ? `<span class="dc-lab-src-tag">${svg('clip')} แหล่งจริง: ${esc(q.source)}</span>` : ''}
-          </div>
-          <p>${esc(q.why)}</p>
-          <div class="dc-lab-exp-acts">
-            <button type="button" class="dc-trap-chip" data-dc-jump-trap="${esc(q.trap)}">${svg('shield')} เปิดแฟ้มคดี ${esc(q.trap)}</button>
-            ${q.gid ? `<a class="dc-glink sm" href="#/book/grammar/${esc(q.gid)}">${svg('book')} Grammar ${esc(q.gid)} ${svg('arrowR')}</a>` : ''}
-          </div>
-        </div>
+        <footer class="dc-pager">
+          <span></span>
+          <button type="button" class="dc-pbtn primary" data-dc-map="${esc(D.evolution[0].id)}">เจาะลึก ${esc(D.evolution[0].level)} ${svg('arrowR')}</button>
+        </footer>
       </article>`;
-    }).join('');
+    }
 
-    return `<section class="dc-sec">
-      <div class="dc-sec-head">
-        <div>
-          <h3>${svg('target')} บทที่ 5 · ด่านจับไต๋โจทย์จริง (${items.length} ด่าน · ไม่ซ้ำกับบทที่ 3!)</h3>
-          <p>ทุกด่านยกข้อสอบจริงจากคลัง 2.0 & 3.0 ซ่อนคำแปลก่อนตอบเพื่อวัดสายตาจับกับดักจริง (กดขอคำแปลได้ทุกข้อ)</p>
-        </div>
-        <div class="dc-lab-scorebox">
-          <span data-dc-lscore>คะแนนจับไต๋: <b>${correct} / ${total}</b> (ตอบแล้ว ${answered})</span>
-          <button type="button" class="dc-btn sm" data-dc-lab-reset="1">${svg('retry')} เริ่มทำใหม่</button>
-        </div>
+    const idx = Math.max(0, D.evolution.findIndex(r => r.id === st.mapSel));
+    const r = D.evolution[idx];
+    const prev = idx > 0 ? D.evolution[idx - 1] : null;
+    const next = idx < D.evolution.length - 1 ? D.evolution[idx + 1] : null;
+
+    return `<article class="dc-doc">
+      <header class="dc-doc-hd">
+        <div class="dc-eyebrow">บทที่ 1 · เจาะลึกระดับสอบ (${idx + 1} / ${D.evolution.length})</div>
+        <h2 class="dc-h1">${esc(r.level)} — เปรียบเทียบระบบ 2.0 กับ 3.0</h2>
+        <p class="dc-lead">${esc(r.keyChanges)}</p>
+      </header>
+
+      <div class="dc-callout">
+        <div class="dc-callout-lbl">เกณฑ์สอบผ่าน & โครงสร้างคะแนน</div>
+        <p>${esc(r.passScore)}</p>
       </div>
-      <div class="dc-lab-list">${cards || '<div class="dc-empty">ไม่พบด่านที่ตรงกับตัวกรอง ลองกด "ล้างกรอง" ด้านบนครับ</div>'}</div>
-      <div class="dc-bridge">
-        <div>
-          <b>จับไต๋โจทย์จริงได้คล่องแล้ว ลุยข้อสอบเต็มชุดต่อเลย!</b>
-          <span>ในห้องสอบ VOL. 17 มีทั้งข้อสอบ HSK 4 (3.0) และ HSK 4 (2.0 H41001) จับเวลาจริงทั้งคอมฯ และกระดาษ</span>
+
+      <section class="dc-sec">
+        <div class="dc-diff-cols">
+          <div class="dc-diff-col">
+            <div class="dc-diff-tag v20">ระบบ HSK 2.0 (เดิม)</div>
+            ${r.v20 ? `
+              <div class="dc-diff-num">${esc(r.v20.totalQ)} · ${esc(r.v20.min)}</div>
+              <p class="dc-diff-parts">${esc(r.v20.parts)}</p>
+              <ul class="dc-ul">${r.v20.types.map(t => `<li>${tokenizeZh(t, false, false)}</li>`).join('')}</ul>
+            ` : `<p class="dc-muted">ในระบบ 2.0 ยังไม่มีระดับนี้ — เริ่มเปิดสอบครั้งแรกในระบบ 3.0</p>`}
+          </div>
+          <div class="dc-diff-col">
+            <div class="dc-diff-tag v30">ระบบ HSK 3.0 (ใหม่)</div>
+            <div class="dc-diff-num">${esc(r.v30.totalQ)} · ${esc(r.v30.min)}</div>
+            <p class="dc-diff-parts">${esc(r.v30.parts)}</p>
+            <ul class="dc-ul">${r.v30.types.map(t => `<li>${tokenizeZh(t, false, false)}</li>`).join('')}</ul>
+          </div>
         </div>
-        <div class="dc-bridge-acts">
-          <a class="dc-btn red" href="#/book/exam">${svg('exam')} เข้าห้องสอบ VOL. 17 ${svg('arrowR')}</a>
+      </section>
+
+      <section class="dc-sec">
+        <h3 class="dc-h2">สิ่งที่เพิ่มใหม่ vs สิ่งที่ลดลง / เปลี่ยนรูป</h3>
+        <div class="dc-two-notes">
+          <div>
+            <div class="dc-sublbl ok">เพิ่มใหม่ใน 3.0</div>
+            <ul class="dc-ul">${r.added.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
+          </div>
+          <div>
+            <div class="dc-sublbl warn">ตัดออก / ลดสัดส่วน</div>
+            <ul class="dc-ul">${r.removed.map(a => `<li>${esc(a)}</li>`).join('')}</ul>
+          </div>
         </div>
-      </div>
-    </section>`;
+      </section>
+
+      <section class="dc-sec">
+        <h3 class="dc-h2">คำแนะนำสำหรับผู้เตรียมสอบ ${esc(r.level)}</h3>
+        <p class="dc-prose">${esc(r.advice)}</p>
+      </section>
+
+      <footer class="dc-pager">
+        ${prev
+          ? `<button type="button" class="dc-pbtn" data-dc-map="${esc(prev.id)}">${svg('arrowL')} ${esc(prev.level)}</button>`
+          : `<button type="button" class="dc-pbtn" data-dc-map="overview">${svg('arrowL')} ภาพรวมทุกระดับ</button>`}
+        ${next
+          ? `<button type="button" class="dc-pbtn primary" data-dc-map="${esc(next.id)}">${esc(next.level)} ${svg('arrowR')}</button>`
+          : `<button type="button" class="dc-pbtn primary" data-dc-tab="patterns">ไปบทที่ 2 · 28 แบบโจทย์ ${svg('arrowR')}</button>`}
+      </footer>
+    </article>`;
+  }
+
+  /* ---------- Chapter 2: 28 Exam Patterns (1 Skill Chapter at a Time) ---------- */
+  function renderPatternsChapter(D, st) {
+    const sk = st.patSk;
+    const skIdx = SKILL_ORDER.indexOf(sk);
+    const meta = SKILL_META[sk];
+    const allInSkill = D.patterns.filter(p => p.skill === sk);
+    const items = allInSkill.filter(p => st.patStd === 'all' || p.std === 'both' || p.std === st.patStd);
+
+    const prevSk = skIdx > 0 ? SKILL_ORDER[skIdx - 1] : null;
+    const nextSk = skIdx < SKILL_ORDER.length - 1 ? SKILL_ORDER[skIdx + 1] : null;
+
+    return `<article class="dc-doc">
+      <header class="dc-doc-hd">
+        <div class="dc-eyebrow">บทที่ 2 · แบบโจทย์ทางการแยกตามทักษะ (${skIdx + 1} / ${SKILL_ORDER.length})</div>
+        <h2 class="dc-h1">${esc(meta.th)} <span class="hz dc-h1-zh" lang="zh-Hans">${esc(meta.zh)}</span> — ${allInSkill.length} รูปแบบโจทย์</h2>
+        <div class="dc-inline-filter">
+          <span>กรองระบบข้อสอบ:</span>
+          ${[['all', 'ทั้งหมด'], ['2.0', 'HSK 2.0'], ['3.0', 'HSK 3.0']].map(([v, l]) =>
+            `<button type="button" class="dc-ifbtn${st.patStd === v ? ' on' : ''}" data-dc-patstd="${v}">${l}</button>`
+          ).join('')}
+        </div>
+      </header>
+
+      ${items.length ? items.map((p, i) => `
+        <section class="dc-pat-sec">
+          <div class="dc-pat-head">
+            <span class="dc-pat-num">${String(i + 1).padStart(2, '0')}</span>
+            <div>
+              <div class="dc-pat-meta">${esc(stdLabel(p.std))} · ระดับ ${esc(p.levels.join(', '))}</div>
+              <h3 class="dc-pat-title">${esc(p.th)} <span class="hz dc-pat-zh" lang="zh-Hans">${esc(p.zh)}</span></h3>
+            </div>
+          </div>
+
+          <p class="dc-prose"><strong>ลักษณะโจทย์:</strong> ${esc(p.how)}</p>
+
+          <div class="dc-steps-wrap">
+            <div class="dc-sublbl">ขั้นตอนทำข้อสอบในห้องสอบ</div>
+            <ol class="dc-ol">${p.steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+          </div>
+
+          ${p.sample ? `<div class="dc-quote">
+            <div class="dc-quote-src">ตัวอย่างจริง · ${esc(p.sample.src)}</div>
+            <div class="dc-zh-line">${tokenizeZh(p.sample.zh, true, true)}</div>
+            <div class="dc-th-line">${esc(p.sample.th)}</div>
+          </div>` : ''}
+
+          ${p.traps && p.traps.length ? `<div class="dc-rel-row">
+            <span>กับดักที่มักออกคู่กัน:</span>
+            ${p.traps.map(tid => {
+              const tr = D.traps.find(x => x.id === tid);
+              return tr ? `<button type="button" class="dc-linkbtn" data-dc-jump-trap="${esc(tid)}">${svg('shield')} ${esc(tr.zh)} (${esc(tr.th.slice(0, 32))}${tr.th.length > 32 ? '…' : ''})</button>` : '';
+            }).join('')}
+          </div>` : ''}
+        </section>
+      `).join('') : `<p class="dc-empty">ไม่มีรูปแบบโจทย์ในระบบ HSK ${esc(st.patStd)} สำหรับทักษะนี้</p>`}
+
+      <footer class="dc-pager">
+        ${prevSk
+          ? `<button type="button" class="dc-pbtn" data-dc-patsk="${prevSk}">${svg('arrowL')} ${esc(SKILL_META[prevSk].th)}</button>`
+          : `<button type="button" class="dc-pbtn" data-dc-tab="map">${svg('arrowL')} บทที่ 1 แผนที่ 2.0 vs 3.0</button>`}
+        ${nextSk
+          ? `<button type="button" class="dc-pbtn primary" data-dc-patsk="${nextSk}">${esc(SKILL_META[nextSk].th)} ${svg('arrowR')}</button>`
+          : `<button type="button" class="dc-pbtn primary" data-dc-tab="traps">ไปบทที่ 3 · 18 กับดัก CTI ${svg('arrowR')}</button>`}
+      </footer>
+    </article>`;
+  }
+
+  /* ---------- Shared 4-Option Forensic Walkthrough Block ---------- */
+  function renderFourOptionBreakdown(opts, ansIdx) {
+    return `<div class="dc-opts-audit">
+      ${opts.map((o, idx) => {
+        const status = o.status || (ansIdx != null ? (idx === ansIdx ? 'ans' : 'wrong') : 'wrong');
+        const badge = status === 'ans' ? 'เฉลยจริง' : (status === 'bait' ? 'เหยื่อล่อ' : 'ตัดทิ้ง');
+        return `<div class="dc-oa-row is-${status}">
+          <div class="dc-oa-hd">
+            <span class="dc-oa-k">${esc(o.k)}</span>
+            <span class="dc-oa-zh">${tokenizeZh(o.zh, true, true)}</span>
+            <span class="dc-oa-th">(${esc(o.th)})</span>
+            <span class="dc-oa-badge is-${status}">${badge}</span>
+          </div>
+          <p class="dc-oa-why">${esc(o.why)}</p>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
+  /* ---------- Chapter 3: 18 Deep Trap Lessons (ONE Focused Lesson at a Time!) ---------- */
+  function renderTrapChapter(D, st) {
+    const idx = Math.max(0, D.traps.findIndex(t => t.id === st.trapId));
+    const t = D.traps[idx];
+    const ex = t.example;
+    const sk = SKILL_META[t.skill] || { zh: '', th: '', c: '#334155' };
+    const done = !!st.mastered[t.id];
+    const prev = idx > 0 ? D.traps[idx - 1] : null;
+    const next = idx < D.traps.length - 1 ? D.traps[idx + 1] : null;
+    const relatedLab = D.lab.find(q => q.trap === t.id);
+
+    return `<article class="dc-doc">
+      <header class="dc-doc-hd">
+        <div class="dc-doc-top">
+          <div class="dc-eyebrow">บทที่ 3 · คดีที่ ${String(idx + 1).padStart(2, '0')} / ${D.traps.length} · ${esc(sk.th)} · ${esc(stdLabel(t.std))} · ระดับ ${esc(t.levels.join(', '))}</div>
+          <button type="button" class="dc-mast-btn${done ? ' on' : ''}" data-dc-mast="${esc(t.id)}">
+            ${svg('check')} <span>${done ? 'เข้าใจคดีนี้แล้ว' : 'บันทึกว่าเข้าใจแล้ว'}</span>
+          </button>
+        </div>
+        <h2 class="dc-h1">${esc(t.th)}</h2>
+        <div class="dc-h1-sub hz" lang="zh-Hans">${esc(t.zh)}</div>
+        <p class="dc-evidence">${esc(t.corpusEvidence)}</p>
+      </header>
+
+      <!-- Open-Page Editorial Explanation (Zero Nested Boxes!) -->
+      <section class="dc-sec">
+        <div class="dc-dual-prose">
+          <div>
+            <h3 class="dc-sublbl warn">กลไกที่ข้อสอบใช้หลอก</h3>
+            <p class="dc-prose">${esc(t.mechanism)}</p>
+          </div>
+          <div>
+            <h3 class="dc-sublbl ok">สูตรแก้เกมใน 5 วินาที</h3>
+            <p class="dc-prose">${esc(t.counter)}</p>
+          </div>
+        </div>
+
+        <div class="dc-sig-row">
+          <span class="dc-sig-lbl">คำสัญญาณต้องระวัง:</span>
+          ${t.signals.map(s => `<span class="dc-sig-item">
+            <span class="dc-sig-zh">${tokenizeZh(s.zh, true, true)}</span>
+            <span class="dc-sig-note">${esc(s.note)}</span>
+          </span>`).join('')}
+        </div>
+      </section>
+
+      <!-- THE ONE TINTED PANEL: Real Official Exam Specimen -->
+      <section class="dc-specimen">
+        <div class="dc-spec-hd">
+          <span class="dc-spec-src">ตัวอย่างจากข้อสอบจริง · ${esc(ex.source)}</span>
+          <span class="dc-spec-tip">แตะคำจีนเปิดดิก 5 ภาษาได้</span>
+        </div>
+
+        ${ex.audio ? renderAudioPlayer(`trap_${t.id}`, ex.audio, 'ฟังเสียงข้อสอบจริงของคดีนี้') : ''}
+
+        <div class="dc-spec-zh">${tokenizeZh(ex.zh, true, true)}</div>
+        <div class="dc-spec-th">${esc(ex.th)}</div>
+
+        ${ex.modelZh ? `<div class="dc-model-box">
+          <div class="dc-sublbl ok">คำตอบต้นแบบระดับสูง (高档)</div>
+          <div class="dc-spec-zh">${tokenizeZh(ex.modelZh, true, true)}</div>
+          <div class="dc-spec-th">${esc(ex.modelTh)}</div>
+        </div>` : ''}
+      </section>
+
+      <!-- Forensic Walkthrough Below (Clean Hairline Dividers, NO Box-in-Box!) -->
+      <section class="dc-sec dc-forensic">
+        <h3 class="dc-h2">ผ่าข้อสอบข้อนี้แบบละเอียด</h3>
+
+        <div class="dc-fblock">
+          <div class="dc-sublbl">1. ถอดรหัสโจทย์</div>
+          <p class="dc-prose">${esc(ex.summary)}</p>
+        </div>
+
+        <div class="dc-fblock">
+          <div class="dc-sublbl">2. ประโยค / จุดชี้ขาด</div>
+          <div class="dc-cue-line">${tokenizeZh(ex.cue, true, true)}</div>
+        </div>
+
+        ${ex.opts ? `<div class="dc-fblock">
+          <div class="dc-sublbl">3. วิเคราะห์ทีละตัวเลือกครบทั้ง ${ex.opts.length} ข้อ</div>
+          ${renderFourOptionBreakdown(ex.opts)}
+        </div>` : `<div class="dc-fblock">
+          <div class="dc-sublbl">3. จุดพลาดที่พบบ่อย vs วิธีคว้าคะแนนสูง</div>
+          <div class="dc-dual-prose">
+            <div>
+              <div class="dc-sublbl warn">จุดที่ผู้สอบมักพลาด</div>
+              <p class="dc-prose">${esc(ex.pitfall)}</p>
+            </div>
+            <div>
+              <div class="dc-sublbl ok">วิธีทำคะแนนระดับสูง</div>
+              <p class="dc-prose">${esc(ex.strategy)}</p>
+            </div>
+          </div>
+        </div>`}
+      </section>
+
+      <!-- Verified Grammar Book Links + Related Practice Drill -->
+      <section class="dc-sec dc-links-sec">
+        ${t.gids && t.gids.length ? `<div class="dc-link-group">
+          <div class="dc-sublbl">ไวยากรณ์ต้นตอ (เปิดอ่านใน Grammar Book)</div>
+          <div class="dc-link-list">
+            ${t.gids.map(g => `<a class="dc-glink" href="${grammarHref(g.id)}">${svg('book')} <span>${esc(g.lbl)}</span> ${svg('arrowR')}</a>`).join('')}
+          </div>
+        </div>` : ''}
+
+        ${relatedLab ? `<div class="dc-link-group">
+          <div class="dc-sublbl">ลองทดสอบตัวเองกับโจทย์จริงของกับดักนี้</div>
+          <button type="button" class="dc-labjump" data-dc-jump-lab="${esc(relatedLab.id)}">
+            ${svg('exam')} ไปทำโจทย์ด่านจริง ข้อที่ ${String(D.lab.indexOf(relatedLab) + 1).padStart(2, '0')} (${esc(relatedLab.lv)}) ${svg('arrowR')}
+          </button>
+        </div>` : ''}
+      </section>
+
+      <footer class="dc-pager">
+        ${prev
+          ? `<button type="button" class="dc-pbtn" data-dc-trap="${esc(prev.id)}">${svg('arrowL')} คดี ${String(idx).padStart(2, '0')}</button>`
+          : `<button type="button" class="dc-pbtn" data-dc-tab="patterns">${svg('arrowL')} บทที่ 2 แบบโจทย์</button>`}
+        <button type="button" class="dc-pbtn${done ? ' is-done' : ''}" data-dc-mast="${esc(t.id)}">${svg('check')} <span>${done ? 'เข้าใจแล้ว' : 'เข้าใจคดีนี้'}</span></button>
+        ${next
+          ? `<button type="button" class="dc-pbtn primary" data-dc-trap="${esc(next.id)}">คดี ${String(idx + 2).padStart(2, '0')} ${svg('arrowR')}</button>`
+          : `<button type="button" class="dc-pbtn primary" data-dc-tab="lab">ไปด่านโจทย์จริง 21 ข้อ ${svg('arrowR')}</button>`}
+      </footer>
+    </article>`;
+  }
+
+  /* ---------- Chapter 4: Arsenal (6 Focused Sub-Chapters) ---------- */
+  function renderBarList(rows, total) {
+    const max = Math.max(...rows.map(r => r[1]), 1);
+    return `<div class="dc-bars">
+      ${rows.map(r => {
+        const lbl = r[0], cnt = r[1];
+        const pct = r[2] != null ? r[2] : (total ? Math.round((cnt / total) * 100) : null);
+        return `<div class="dc-bar-row">
+          <span class="dc-bar-lbl">${esc(lbl)}</span>
+          <span class="dc-bar-track"><span class="dc-bar-fill" style="width:${Math.round((cnt / max) * 100)}%"></span></span>
+          <span class="dc-bar-val">${cnt}${pct != null ? ` <em>(${pct}%)</em>` : ''}</span>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }
+
+  function renderArsenalChapter(D, st) {
+    const A = D.arsenal;
+    const S = D.stats;
+    const idx = Math.max(0, ARSENAL_SECS.findIndex(x => x.id === st.arsSec));
+    const cur = ARSENAL_SECS[idx];
+    const prev = idx > 0 ? ARSENAL_SECS[idx - 1] : null;
+    const next = idx < ARSENAL_SECS.length - 1 ? ARSENAL_SECS[idx + 1] : null;
+
+    let body = '';
+
+    if (cur.id === 'stats') {
+      const twistSum = S.hsk4Twist.reduce((a, r) => a + r[1], 0);
+      body = `
+        <section class="dc-sec">
+          <h3 class="dc-h2">1. หัวข้อคำถามที่พบบ่อยในพาร์ตฟัง HSK 4 (${S.hsk4ListenTotal} ข้อจริง)</h3>
+          <p class="dc-note">ตัวเลข/เวลา และคำถามสรุปรายละเอียด (可以知道) + สาเหตุ (为什么) กินสัดส่วนเกือบ 60% ของทั้งพาร์ต</p>
+          ${renderBarList(S.hsk4ListenStems, S.hsk4ListenTotal)}
+        </section>
+
+        <section class="dc-sec">
+          <h3 class="dc-h2">2. หัวข้อคำถามพาร์ตอ่าน HSK 4 (${S.hsk4ReadTotal} ข้อจริง)</h3>
+          <p class="dc-note">คำถามกลับด้าน (不正确 / 没提到) ครองอันดับ 1 ถึง 36% — ห้ามรีบกาข้อที่ถูกต้องเด็ดขาด!</p>
+          ${renderBarList(S.hsk4ReadStems, S.hsk4ReadTotal)}
+        </section>
+
+        <section class="dc-sec">
+          <h3 class="dc-h2">3. คำหักมุมที่ออกถี่สุดในสคริปต์ฟัง HSK 4</h3>
+          <p class="dc-note">${esc(S.hsk4TwistNote)} (คิดสัดส่วนเทียบใน 10 คำยอดฮิตรวม ${twistSum} ครั้ง)</p>
+          ${renderBarList(S.hsk4Twist, twistSum)}
+        </section>
+
+        <section class="dc-sec">
+          <h3 class="dc-h2">4. คำยึดโยงที่ใช้จับลำดับประโยค 排列顺序 (${S.hsk4OrderTotal} ข้อจริง)</h3>
+          <p class="dc-note">คำสรรพนามชี้เฉพาะ (这 / 他 / 它 / 那) โผล่เกินครึ่ง — ประโยคที่ขึ้นต้นด้วยคำเหล่านี้ห้ามอยู่ลำดับที่ 1</p>
+          ${renderBarList(S.hsk4OrderAnchors, S.hsk4OrderTotal)}
+        </section>`;
+    } else if (cur.id === 'scenes') {
+      body = `<section class="dc-sec">
+        <p class="dc-note">แตะคำจีนทุกคำเพื่อเปิดพจนานุกรม 5 ภาษา — ได้ยินคำใดคำหนึ่งในกลุ่มนี้ = เดาฉากสถานที่ได้ทันทีใน 2 วินาที</p>
+        <div class="dc-scene-list">
+          ${A.goldenScenes.map(sc => `<div class="dc-scene-row">
+            <h3 class="dc-scene-title">${esc(sc.scene)}</h3>
+            <div class="dc-scene-words">${sc.clues.map(w => `<span class="dc-wchip">${tokenizeZh(w, true, true)}</span>`).join('')}</div>
+          </div>`).join('')}
+        </div>
+      </section>`;
+    } else if (cur.id === 'skeletons') {
+      body = `<section class="dc-sec">
+        <p class="dc-note">สรุปจากการสแกนข้อสอบเรียงคำจริง HSK 4 จำนวน ${S.arrangeTotal4} ข้อ — รู้ 7 โครงสร้างนี้เก็บคะแนนพาร์ตเขียนได้ทันที</p>
+        ${A.arrangeSkeletons.map((sk, i) => `<div class="dc-skel-row">
+          <div class="dc-skel-hd">
+            <span class="dc-pat-num">0${i + 1}</span>
+            <div class="dc-skel-title">
+              <strong>${esc(sk.name)}</strong>
+              <span class="dc-muted">${sk.count} ข้อจริง (${sk.pct}%)</span>
+            </div>
+            <a class="dc-glink-sm" href="${grammarHref(sk.gid)}">${svg('book')} ไวยากรณ์</a>
+          </div>
+          <div class="dc-skel-formula">${esc(sk.formula)}</div>
+          <div class="dc-skel-ex">
+            <span class="dc-muted">${esc(sk.src)}:</span>
+            <span>${tokenizeZh(sk.ex, true, true)}</span>
+          </div>
+        </div>`).join('')}
+      </section>`;
+    } else if (cur.id === 'collocations') {
+      body = `<section class="dc-sec">
+        <p class="dc-note">จำศัพท์ระดับ HSK 4–6 เป็นก้อนคู่คำ (กริยา + กรรม) เสมอ เพื่อไม่หลงคำแปลภาษาไทยที่ใกล้เคียงกัน</p>
+        <div class="dc-colloc-list">
+          ${A.topCollocations.map(c => `<div class="dc-colloc-row">
+            <div class="dc-colloc-zh">${tokenizeZh(c.zh, true, true)}</div>
+            <div class="dc-colloc-body">
+              <strong>${esc(c.th)}</strong> <span class="dc-lv-tag">HSK ${esc(c.lv)}</span>
+              <p>${esc(c.note)}</p>
+            </div>
+          </div>`).join('')}
+        </div>
+      </section>`;
+    } else if (cur.id === 'bingju') {
+      body = `<section class="dc-sec">
+        <p class="dc-note">6 โรคไวยากรณ์จริงจากข้อสอบ HSK 6 (ชุด H61001) — อ่านจุดสังเกตและประโยคที่แก้ให้ถูกควบคู่กัน</p>
+        ${A.bingjuSix.map(b => `<div class="dc-bj-row">
+          <div class="dc-bj-hd">
+            <span class="dc-pat-num">0${esc(b.code)}</span>
+            <div>
+              <strong>${esc(b.th)}</strong> <span class="hz dc-muted" lang="zh-Hans">${esc(b.zh)}</span>
+              <div class="dc-bj-src">${esc(b.src)}</div>
+            </div>
+          </div>
+          <div class="dc-bj-pair">
+            <div class="dc-bj-bad"><span class="dc-oa-badge is-bait">ผิด</span> <div>${tokenizeZh(b.bad, true, true)}</div></div>
+            <div class="dc-bj-fix"><span class="dc-oa-badge is-ans">แก้ถูก</span> <div>${tokenizeZh(b.fix, true, true)}</div></div>
+          </div>
+        </div>`).join('')}
+      </section>`;
+    } else if (cur.id === 'rubrics') {
+      body = `
+        <section class="dc-sec">
+          <h3 class="dc-h2">เกณฑ์ตรวจพาร์ตเขียน (书写 / 写作) ตามคู่มือทางการ CTI</h3>
+          <ul class="dc-ul dc-ul-airy">${A.officialRubrics.writing.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+        </section>
+        <section class="dc-sec">
+          <h3 class="dc-h2">เกณฑ์ตรวจพาร์ตพูด (口语 / HSKK) ตามคู่มือทางการ CTI</h3>
+          <ul class="dc-ul dc-ul-airy">${A.officialRubrics.speaking.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+        </section>`;
+    }
+
+    return `<article class="dc-doc">
+      <header class="dc-doc-hd">
+        <div class="dc-eyebrow">บทที่ 4 · อาวุธลับ & สถิติจริง (${cur.no})</div>
+        <h2 class="dc-h1">${esc(cur.th)}</h2>
+        <div class="dc-h1-sub hz" lang="zh-Hans">${esc(cur.zh)}</div>
+      </header>
+      ${body}
+      <footer class="dc-pager">
+        ${prev
+          ? `<button type="button" class="dc-pbtn" data-dc-ars="${prev.id}">${svg('arrowL')} ${esc(prev.no)}</button>`
+          : `<button type="button" class="dc-pbtn" data-dc-tab="traps">${svg('arrowL')} บทที่ 3 กับดัก CTI</button>`}
+        ${next
+          ? `<button type="button" class="dc-pbtn primary" data-dc-ars="${next.id}">${esc(next.no)} ${esc(next.th.slice(0, 22))}… ${svg('arrowR')}</button>`
+          : `<button type="button" class="dc-pbtn primary" data-dc-tab="lab">ไปบทที่ 5 · ด่านโจทย์จริง 21 ข้อ ${svg('arrowR')}</button>`}
+      </footer>
+    </article>`;
+  }
+
+  /* ---------- Chapter 5: 21 Real Exam Drills (ONE Focused Question + Listen-First + Zero Spoilers!) ---------- */
+  function getFilteredLab(D, st) {
+    if (!st.labLv || st.labLv === 'all') return D.lab;
+    return D.lab.filter(q => Array.isArray(q.lvTags) && q.lvTags.includes(st.labLv));
+  }
+
+  function renderLabChapter(D, st) {
+    const list = getFilteredLab(D, st);
+    if (!list.length) {
+      return `<article class="dc-doc"><p class="dc-empty">ไม่พบโจทย์ในหมวดระดับนี้</p></article>`;
+    }
+    let idx = list.findIndex(q => q.id === st.labId);
+    if (idx < 0) { idx = 0; st.labId = list[0].id; }
+    const q = list[idx];
+    const globalNo = D.lab.indexOf(q) + 1;
+    const sk = SKILL_META[q.skill] || { th: '', c: '#334155' };
+    const picked = st.labAns[q.id];
+    const done = picked !== undefined;
+    const isRight = done && picked === q.ans;
+    const hasAudio = !!q.audio;
+    const showScript = !hasAudio || done || labScriptOpen.has(q.id);
+    const showHint = done || labHintOpen.has(q.id);
+    const trapObj = D.traps.find(t => t.id === q.trap);
+
+    const prev = idx > 0 ? list[idx - 1] : null;
+    const next = idx < list.length - 1 ? list[idx + 1] : null;
+    const totalRight = D.lab.filter(x => st.labAns[x.id] === x.ans).length;
+    const totalAns = Object.keys(st.labAns).length;
+
+    return `<article class="dc-doc dc-lab-view${done ? (isRight ? ' ok' : ' bad') : ''}" data-dc-labcard="${esc(q.id)}">
+      <header class="dc-doc-hd">
+        <div class="dc-doc-top">
+          <div class="dc-eyebrow">บทที่ 5 · ด่านโจทย์จริง ข้อที่ ${String(globalNo).padStart(2, '0')} / ${D.lab.length} · ${esc(sk.th)} · ${esc(q.lv)}</div>
+          <div class="dc-lab-tally" data-dc-lscore="1">ทำถูก <strong>${totalRight} / ${D.lab.length}</strong> (ทำแล้ว ${totalAns})</div>
+        </div>
+        <div class="dc-lab-fstrip">
+          ${LAB_LV_FILTERS.map(f => `<button type="button" class="dc-ifbtn${st.labLv === f.id ? ' on' : ''}" data-dc-lablv="${f.id}">${esc(f.lbl)}</button>`).join('')}
+        </div>
+      </header>
+
+      <!-- THE ONE TINTED SPECIMEN PANEL (Listen-First + Zero Spoilers!) -->
+      <section class="dc-specimen">
+        <div class="dc-spec-hd">
+          <span class="dc-spec-src">${hasAudio ? 'โหมดฝึกหูเหมือนสอบจริง · ฟังเสียงก่อนแล้วเลือกคำตอบ' : 'โจทย์จริงจากคลังข้อสอบ · เลือกคำตอบเพื่อเปิดบทวิเคราะห์'}</span>
+          <span class="dc-spec-stat" data-dc-lstat="${esc(q.id)}">
+            ${done ? (isRight ? `${svg('check')} จับไต๋สำเร็จ!` : `${svg('cross')} ติดกับดักแล้ว!`) : 'ยังไม่ตอบ'}
+          </span>
+        </div>
+
+        ${hasAudio ? renderAudioPlayer(`lab_${q.id}`, q.audio, 'กดฟังเสียงข้อสอบจริง (ซ่อนสคริปต์ไว้ก่อนเหมือนสอบจริง)') : ''}
+
+        ${hasAudio ? `<div class="dc-helper-row" data-dc-srow="${esc(q.id)}"${done ? ' hidden' : ''}>
+          <button type="button" class="dc-helper-btn" data-dc-script="${esc(q.id)}">
+            ${svg(showScript ? 'eyeOff' : 'eye')} ${showScript ? 'ซ่อนสคริปต์เสียง' : 'แสดงสคริปต์เสียง (ดูเมื่อฟังไม่ออก)'}
+          </button>
+          <button type="button" class="dc-helper-btn" data-dc-hint="${esc(q.id)}">
+            ${svg(showHint ? 'eyeOff' : 'eye')} ${showHint ? 'ซ่อนคำแปลไทย' : 'ขอดูคำแปลไทย'}
+          </button>
+        </div>` : ''}
+
+        <div class="dc-spec-zh" data-dc-lscript="${esc(q.id)}"${showScript ? '' : ' hidden'}>
+          ${tokenizeZh(q.stemZh, true, true)}
+        </div>
+
+        ${!hasAudio ? `<div class="dc-helper-row" data-dc-hrow="${esc(q.id)}"${done ? ' hidden' : ''}>
+          <button type="button" class="dc-helper-btn" data-dc-hint="${esc(q.id)}">
+            ${svg(showHint ? 'eyeOff' : 'eye')} ${showHint ? 'ซ่อนคำแปลไทย' : 'ขอดูคำแปลไทย (ตัวช่วย)'}
+          </button>
+        </div>` : ''}
+
+        <div class="dc-spec-th" data-dc-lth="${esc(q.id)}"${showHint ? '' : ' hidden'}>${esc(q.stemTh)}</div>
+      </section>
+
+      <!-- Clickable Options (clickable=false on tokenizer so taps NEVER intercept answer submit!) -->
+      <section class="dc-lab-opts" role="group" aria-label="ตัวเลือกคำตอบ">
+        ${q.opts.map((o, oi) => {
+          let cls = '';
+          if (done) {
+            if (oi === q.ans) cls = ' right';
+            else if (oi === picked) cls = ' wrong';
+          }
+          return `<button type="button" class="dc-opt-btn${cls}" data-dc-pick="${esc(q.id)}:${oi}">
+            <span class="dc-opt-k">${esc(o.k)}</span>
+            <span class="dc-opt-txt">${tokenizeZh(o.zh, true, false)}</span>
+          </button>`;
+        }).join('')}
+      </section>
+
+      <!-- Full 4-Option Forensic Reveal (Zero-Bounce In-Place Unhide!) -->
+      <section class="dc-sec dc-forensic dc-lab-exp" data-dc-lexp="${esc(q.id)}"${done ? '' : ' hidden'}>
+        <div class="dc-verdict" data-dc-verdict="${esc(q.id)}">
+          <strong>${done ? (isRight ? 'จับไต๋ได้แม่นยำ!' : 'ข้อนี้โดนกับดักหลอก!') : ''}</strong>
+          <span>ต้นฉบับ: ${esc(q.source)}</span>
+        </div>
+
+        <div class="dc-fblock">
+          <div class="dc-sublbl">1. ถอดรหัสโจทย์</div>
+          <p class="dc-prose">${esc(q.summary)}</p>
+        </div>
+
+        <div class="dc-fblock">
+          <div class="dc-sublbl">2. ประโยค / จุดชี้ขาด</div>
+          <div class="dc-cue-line">${tokenizeZh(q.cue, true, true)}</div>
+        </div>
+
+        <div class="dc-fblock">
+          <div class="dc-sublbl">3. เฉลยละเอียดครบทั้ง ${q.opts.length} ตัวเลือก</div>
+          ${renderFourOptionBreakdown(q.opts, q.ans)}
+        </div>
+
+        <div class="dc-lab-links">
+          ${trapObj ? `<button type="button" class="dc-linkbtn" data-dc-jump-trap="${esc(q.trap)}">${svg('shield')} อ่านบทผ่ากับดักนี้: ${esc(trapObj.zh)} ${svg('arrowR')}</button>` : ''}
+          ${q.gid ? `<a class="dc-glink" href="${grammarHref(q.gid)}">${svg('book')} เปิดบทไวยากรณ์ (${esc(q.gid)}) ${svg('arrowR')}</a>` : ''}
+        </div>
+      </section>
+
+      <footer class="dc-pager">
+        ${prev
+          ? `<button type="button" class="dc-pbtn" data-dc-lab="${esc(prev.id)}">${svg('arrowL')} ข้อก่อนหน้า</button>`
+          : `<button type="button" class="dc-pbtn" data-dc-tab="arsenal">${svg('arrowL')} บทที่ 4 อาวุธลับ</button>`}
+        <span class="dc-pager-mid">ข้อที่ ${idx + 1} / ${list.length}</span>
+        ${next
+          ? `<button type="button" class="dc-pbtn primary" data-dc-lab="${esc(next.id)}">ข้อถัดไป ${svg('arrowR')}</button>`
+          : `<a class="dc-pbtn primary" href="#/book/exam">พร้อมลงสนามสอบจริง (VOL. 17) ${svg('arrowR')}</a>`}
+      </footer>
+    </article>`;
   }
 
   /* ---------- Main Shell Renderer ---------- */
   function renderBook() {
     const D = window.OFFY_DECODE;
-    if (!D) return '<div class="dc"><p class="muted">กำลังโหลดข้อมูล VOL. 18...</p></div>';
+    if (!D) return `<div class="dc"><p class="dc-empty">กำลังโหลดเนื้อหาคัมภีร์ผ่าข้อสอบ…</p></div>`;
     const st = dStore();
-    const mCount = Object.values(st.mastered).filter(Boolean).length;
-    const labOk = D.lab.filter(q => st.labAns[q.id] === q.ans).length;
-    const showFilters = st.tab !== 'arsenal';
+    const curTab = TABS.find(t => t.id === st.tab) || TABS[0];
 
-    let tabBody = '';
-    if (st.tab === 'map') tabBody = renderMapTab(D, st);
-    else if (st.tab === 'patterns') tabBody = renderPatternsTab(D, st);
-    else if (st.tab === 'traps') tabBody = renderTrapsTab(D, st);
-    else if (st.tab === 'arsenal') tabBody = renderArsenalTab(D);
-    else tabBody = renderLabTab(D, st);
+    let canvas = '';
+    if (st.tab === 'map') canvas = renderMapChapter(D, st);
+    else if (st.tab === 'patterns') canvas = renderPatternsChapter(D, st);
+    else if (st.tab === 'traps') canvas = renderTrapChapter(D, st);
+    else if (st.tab === 'arsenal') canvas = renderArsenalChapter(D, st);
+    else canvas = renderLabChapter(D, st);
 
-    const rootCls = `dc fs-${st.sz || 'md'}${st.py ? '' : ' no-py'}`;
+    const szLbl = { sm: 'อักษร: เล็ก', md: 'อักษร: กลาง', lg: 'อักษร: ใหญ่' }[st.sz] || 'อักษร: กลาง';
 
-    return `<div class="${rootCls}" id="dcApp">
-      <!-- Broadsheet Forensic Masthead -->
-      <header class="dc-masthead">
-        <div class="dc-mast-top">
-          <div>
-            <div class="dc-mast-kicker">${esc(D.meta.code || 'CASEBOOK NO. 18')}</div>
-            <div class="dc-mast-title">
-              <h2 class="dc-mast-zh" lang="zh-Hans">${esc(D.meta.titleZh)}</h2>
-              <span class="dc-mast-th">${esc(D.meta.titleTh)}</span>
-            </div>
-            <p class="dc-mast-sub">${esc(D.meta.subtitle)}</p>
-          </div>
-          <div class="dc-mast-r">
-            <div class="dc-chop" aria-hidden="true">
-              <b lang="zh-Hans">真题解剖</b>
-              <small>CTI FORENSICS</small>
-            </div>
-            <div class="dc-mast-acts">
-              <button type="button" class="dc-btn red" data-dc-tab="traps">${svg('shield')} แฟ้ม 18 กับดัก</button>
-              <button type="button" class="dc-btn" data-dc-tab="lab">${svg('target')} ด่านโจทย์จริง (${labOk}/${D.lab.length})</button>
-            </div>
-          </div>
+    return `<div class="dc-app fs-${esc(st.sz)}${st.py ? '' : ' no-py'}" id="dcApp">
+      <!-- Quiet Top Reading Ribbon -->
+      <div class="dc-bar">
+        <div class="dc-bar-l">
+          <button type="button" class="dc-toc-toggle" data-dc-toc="1" aria-label="เปิดสารบัญหนังสือ">${svg('menu')} <span>สารบัญ</span></button>
+          <span class="dc-bar-crumb">บทที่ ${curTab.no} · ${esc(curTab.th)}</span>
         </div>
-        <div class="dc-ledger">
-          <div class="dc-led-cell">
-            <span class="dc-led-k">คลังที่วิเคราะห์จริง</span>
-            <span class="dc-led-v"><em>${D.meta.corpus.text_pdfs}</em> PDF · ${D.meta.corpus.zh_chars.toLocaleString()} 字</span>
-          </div>
-          <div class="dc-led-cell">
-            <span class="dc-led-k">ข้อสอบจริงที่ยกมาผ่า</span>
-            <span class="dc-led-v"><em>${D.meta.corpus.real_specimens || 37}</em> ข้อ (HSK 3–9 & HSKK)</span>
-          </div>
-          <div class="dc-led-cell">
-            <span class="dc-led-k">ปิดคดีกับดักแล้ว</span>
-            <span class="dc-led-v"><em data-dc-hero-m>${mCount}/${D.traps.length}</em> คดี</span>
-          </div>
-          <div class="dc-led-cell">
-            <span class="dc-led-k">ผ่านด่านโจทย์จริง</span>
-            <span class="dc-led-v"><em data-dc-hero-l>${labOk}/${D.lab.length}</em> ด่าน</span>
-          </div>
-        </div>
-      </header>
-
-      <!-- Archival Index Rail (壹 贰 叁 肆 伍) -->
-      <nav class="dc-tabs" role="tablist" aria-label="บทในแฟ้มผ่าตัดข้อสอบ">
-        ${TABS.map(t => `<button type="button" role="tab" aria-selected="${st.tab === t.id}" class="dc-tab${st.tab === t.id ? ' on' : ''}" data-dc-tab="${t.id}">
-          <span class="dc-tab-num" lang="zh-Hans">${t.cn}</span>
-          <span class="dc-tab-txt">
-            <b>${esc(t.th)}</b>
-            <small class="hz" lang="zh-Hans">${esc(t.zh)}</small>
-          </span>
-        </button>`).join('')}
-      </nav>
-
-      <!-- Sticky Unified Filter & Reader Bar -->
-      <div class="dc-toolbar">
-        ${showFilters ? `<div class="dc-fgroup" aria-label="กรองมาตรฐาน">
-          <span class="dc-flbl">${svg('filter')} ระบบ</span>
-          ${[['all', 'ทั้งหมด'], ['2.0', '2.0'], ['3.0', '3.0']].map(([v, l]) => `<button type="button" class="dc-fbtn${st.std === v ? ' on' : ''}" data-dc-std="${v}">${l}</button>`).join('')}
-        </div>
-        <div class="dc-fgroup" aria-label="กรองระดับ">
-          <span class="dc-flbl">ระดับ</span>
-          ${[['all', 'ทั้งหมด'], ['1-3', '1–3'], ['4', 'HSK 4'], ['5-6', '5–6'], ['7-9', '7–9'], ['spk', 'พูด']].map(([v, l]) => `<button type="button" class="dc-fbtn${st.lv === v ? ' on' : ''}" data-dc-lv="${v}">${l}</button>`).join('')}
-        </div>
-        ${st.tab !== 'map' ? `<div class="dc-fgroup" aria-label="กรองทักษะ">
-          <span class="dc-flbl">ทักษะ</span>
-          ${[['all', 'ทุกทักษะ'], ['listening', 'ฟัง'], ['reading', 'อ่าน'], ['writing', 'เขียน'], ['speaking', 'พูด'], ['translation', 'แปล']].map(([v, l]) => `<button type="button" class="dc-fbtn${st.sk === v ? ' on' : ''}" data-dc-sk="${v}">${l}</button>`).join('')}
-        </div>` : ''}` : '<span class="dc-flbl">โหมดสรุปสถิติจริงและเกณฑ์คะแนนรวมทุกระดับ</span>'}
-
-        <div class="dc-tools-r">
-          <button type="button" class="dc-ctrl${st.py ? ' on' : ''}" data-dc-tog="py">${svg(st.py ? 'eye' : 'eyeOff')} พินอิน</button>
-          <button type="button" class="dc-ctrl" data-dc-tog="sz">${{ sm: 'อักษร: เล็ก', md: 'อักษร: กลาง', lg: 'อักษร: ใหญ่' }[st.sz] || 'อักษร: กลาง'}</button>
-          ${(st.std !== 'all' || st.lv !== 'all' || st.sk !== 'all') ? `<button type="button" class="dc-ctrl" data-dc-reset-f="1">${svg('retry')} ล้างกรอง</button>` : ''}
+        <div class="dc-bar-r">
+          <button type="button" class="dc-ctrl${st.py ? ' on' : ''}" data-dc-tog="py">${svg(st.py ? 'eye' : 'eyeOff')} <span>พินอิน</span></button>
+          <button type="button" class="dc-ctrl" data-dc-tog="sz">${szLbl}</button>
         </div>
       </div>
 
-      <!-- Active Chapter Stage -->
-      <div class="dc-stage">${tabBody}</div>
+      <div class="dc-shell">
+        <div class="dc-backdrop${tocOpen ? ' open' : ''}" data-dc-toc="0"></div>
+        ${renderTocRail(D, st)}
+        <main class="dc-canvas" id="dcCanvas">${canvas}</main>
+      </div>
     </div>`;
   }
 
-  function draw() {
+  function draw(scrollTop) {
     const body = $('#bkBody');
     if (!body || Book.id !== ID) return;
-    $('#bkVol').textContent = 'VOL. 18 · Casebook';
+    $('#bkVol').textContent = 'VOL. 18 · Textbook';
     $('#bkTitle').innerHTML = '<span class="hz" lang="zh-Hans">考题解码</span>';
     $('#bkToc').hidden = true;
     body.innerHTML = renderBook();
+    if (scrollTop) window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  /* ---------- Hook into Book Lifecycle ---------- */
+  /* ---------- Lifecycle Hooks & Clean Audio Teardown ---------- */
   const show0 = Book.show, render0 = Book.render;
   Book.show = function (id) {
-    if (id === ID) parseRoute();
+    if (id !== ID) { ClipPlayer.stop(); tocOpen = false; }
+    else parseRoute();
     return show0.apply(this, arguments);
   };
   Book.render = function () {
     const r = render0.apply(this, arguments);
     const on = this.id === ID;
     $('#v-book').classList.toggle('dc-on', on);
-    if (on) draw();
+    if (on) draw(false);
+    else ClipPlayer.stop();
     return r;
   };
+  window.addEventListener('hashchange', () => {
+    if (!location.hash.startsWith('#/book/decode')) {
+      ClipPlayer.stop();
+      tocOpen = false;
+    }
+  });
 
-  /* ---------- Event Delegation (Zero-Bounce In-Place Updates) ---------- */
+  function readAudioSpec(el) {
+    const box = el.closest('[data-dc-audio]');
+    if (!box) return null;
+    return {
+      id: box.dataset.dcAudio,
+      pack: box.dataset.apack,
+      track: box.dataset.atrack,
+      start: parseFloat(box.dataset.astart) || 0,
+      end: parseFloat(box.dataset.aend) || 0
+    };
+  }
+
+  /* ---------- Unified Event Delegation (Zero-Bounce Interactions) ---------- */
   $('#bkBody').addEventListener('click', e => {
     if (Book.id !== ID) return;
     const D = window.OFFY_DECODE;
     if (!D) return;
     const st = dStore();
 
-    // 1. Tappable Chinese words -> 5-Language Dict
+    // 1. Mobile TOC drawer toggle
+    const tocBtn = e.target.closest('[data-dc-toc]');
+    if (tocBtn) {
+      tocOpen = tocBtn.dataset.dcToc === '1';
+      const rail = $('#dcRail'), bd = $('.dc-backdrop');
+      if (rail) rail.classList.toggle('open', tocOpen);
+      if (bd) bd.classList.toggle('open', tocOpen);
+      sfx('tap');
+      return;
+    }
+
+    // 2. Real Official Audio Controls (Play/Pause, Replay, Speed, Seek)
+    const playBtn = e.target.closest('[data-dc-aplay]');
+    if (playBtn) {
+      const spec = readAudioSpec(playBtn);
+      if (spec) { sfx('tap'); ClipPlayer.playClip(spec, false); }
+      return;
+    }
+    const repBtn = e.target.closest('[data-dc-areplay]');
+    if (repBtn) {
+      const spec = readAudioSpec(repBtn);
+      if (spec) { sfx('tap'); ClipPlayer.playClip(spec, true); }
+      return;
+    }
+    const spdBtn = e.target.closest('[data-dc-aspeed]');
+    if (spdBtn) {
+      st.speed = st.speed === 0.85 ? 1 : 0.85;
+      saveState(); sfx('tap');
+      ClipPlayer.setSpeed(st.speed);
+      $$('[data-dc-aspeed]').forEach(b => { b.textContent = st.speed === 0.85 ? '0.85x' : '1x'; });
+      return;
+    }
+    const seekEl = e.target.closest('[data-dc-aseek]');
+    if (seekEl) {
+      const spec = readAudioSpec(seekEl);
+      if (spec) {
+        const rect = seekEl.getBoundingClientRect();
+        const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0;
+        ClipPlayer.seek(spec, ratio);
+      }
+      return;
+    }
+
+    // 3. Tappable Chinese words -> 5-Language Dict
     const tok = e.target.closest('[data-dcw]');
     if (tok) {
       e.stopPropagation();
@@ -806,50 +1380,72 @@
       return;
     }
 
-    // 2. Chapter Tab Switch
+    // 4. Chapter Navigation
     const tabBtn = e.target.closest('[data-dc-tab]');
     if (tabBtn) {
       const next = tabBtn.dataset.dcTab;
       if (TABS.some(t => t.id === next)) {
+        ClipPlayer.stop();
         st.tab = next;
+        tocOpen = false;
         saveState(); sfx('tap');
-        syncHash(next);
-        draw();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        syncHash(next, currentSubKey(st));
+        draw(true);
       }
       return;
     }
 
-    // 3. Jump directly to a specific CTI Trap Case File
-    const jTrap = e.target.closest('[data-dc-jump-trap]');
-    if (jTrap) {
-      const tid = jTrap.dataset.dcJumpTrap;
+    // 5. Sub-chapter Navigation (Map level / Pattern skill / Trap lesson / Arsenal topic / Lab drill)
+    const mapBtn = e.target.closest('[data-dc-map]');
+    if (mapBtn) {
+      ClipPlayer.stop();
+      st.tab = 'map'; st.mapSel = mapBtn.dataset.dcMap; tocOpen = false;
+      saveState(); sfx('tap'); syncHash('map', st.mapSel); draw(true); return;
+    }
+    const patSkBtn = e.target.closest('[data-dc-patsk]');
+    if (patSkBtn) {
+      ClipPlayer.stop();
+      st.tab = 'patterns'; st.patSk = patSkBtn.dataset.dcPatsk; tocOpen = false;
+      saveState(); sfx('tap'); syncHash('patterns', st.patSk); draw(true); return;
+    }
+    const patStdBtn = e.target.closest('[data-dc-patstd]');
+    if (patStdBtn) {
+      st.patStd = patStdBtn.dataset.dcPatstd;
+      saveState(); sfx('tap'); draw(false); return;
+    }
+    const trapBtn = e.target.closest('[data-dc-trap], [data-dc-jump-trap]');
+    if (trapBtn) {
+      ClipPlayer.stop();
       st.tab = 'traps';
-      st.std = 'all'; st.lv = 'all'; st.sk = 'all';
-      saveState(); sfx('tap');
-      syncHash('traps');
-      draw();
-      const target = document.getElementById(`dcTrap_${tid}`);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        target.classList.remove('dc-flash'); void target.offsetWidth; target.classList.add('dc-flash');
-      }
-      return;
+      st.trapId = trapBtn.dataset.dcTrap || trapBtn.dataset.dcJumpTrap;
+      tocOpen = false;
+      saveState(); sfx('tap'); syncHash('traps', st.trapId); draw(true); return;
+    }
+    const arsBtn = e.target.closest('[data-dc-ars]');
+    if (arsBtn) {
+      ClipPlayer.stop();
+      st.tab = 'arsenal'; st.arsSec = arsBtn.dataset.dcArs; tocOpen = false;
+      saveState(); sfx('tap'); syncHash('arsenal', st.arsSec); draw(true); return;
+    }
+    const labLvBtn = e.target.closest('[data-dc-lablv]');
+    if (labLvBtn) {
+      ClipPlayer.stop();
+      st.tab = 'lab'; st.labLv = labLvBtn.dataset.dcLablv;
+      const list = getFilteredLab(D, st);
+      if (list.length && !list.some(q => q.id === st.labId)) st.labId = list[0].id;
+      saveState(); sfx('tap'); syncHash('lab', st.labId); draw(false); return;
+    }
+    const labBtn = e.target.closest('[data-dc-lab], [data-dc-jump-lab]');
+    if (labBtn) {
+      ClipPlayer.stop();
+      st.tab = 'lab';
+      if (labBtn.dataset.dcJumpLab) st.labLv = 'all';
+      st.labId = labBtn.dataset.dcLab || labBtn.dataset.dcJumpLab;
+      tocOpen = false;
+      saveState(); sfx('tap'); syncHash('lab', st.labId); draw(true); return;
     }
 
-    // 4. Unified Filters
-    const stdBtn = e.target.closest('[data-dc-std]');
-    if (stdBtn) { st.std = stdBtn.dataset.dcStd; saveState(); sfx('tap'); draw(); return; }
-    const lvBtn = e.target.closest('[data-dc-lv]');
-    if (lvBtn) { st.lv = lvBtn.dataset.dcLv; saveState(); sfx('tap'); draw(); return; }
-    const skBtn = e.target.closest('[data-dc-sk]');
-    if (skBtn) { st.sk = skBtn.dataset.dcSk; saveState(); sfx('tap'); draw(); return; }
-    if (e.target.closest('[data-dc-reset-f]')) {
-      st.std = 'all'; st.lv = 'all'; st.sk = 'all';
-      saveState(); sfx('tap'); draw(); return;
-    }
-
-    // 5. Reader Toggles (Pinyin / Font Size — instant in-place!)
+    // 6. Reader Toggles (Pinyin / Font Size — instant in-place!)
     const tog = e.target.closest('[data-dc-tog]');
     if (tog) {
       const k = tog.dataset.dcTog;
@@ -858,7 +1454,7 @@
         st.py = !st.py; saveState(); sfx(st.py ? 'on' : 'off');
         if (app) app.classList.toggle('no-py', !st.py);
         tog.classList.toggle('on', st.py);
-        tog.innerHTML = `${svg(st.py ? 'eye' : 'eyeOff')} พินอิน`;
+        tog.innerHTML = `${svg(st.py ? 'eye' : 'eyeOff')} <span>พินอิน</span>`;
       } else if (k === 'sz') {
         const order = ['sm', 'md', 'lg'];
         st.sz = order[(order.indexOf(st.sz || 'md') + 1) % order.length];
@@ -869,36 +1465,56 @@
       return;
     }
 
-    // 6. Per-Card Thai Translation Hint Toggle in Trap Lab (instant in-place!)
+    // 7. Listen-First Script Toggle & Thai Hint Toggle (instant in-place!)
+    const scrBtn = e.target.closest('[data-dc-script]');
+    if (scrBtn) {
+      const qid = scrBtn.dataset.dcScript;
+      if (labScriptOpen.has(qid)) labScriptOpen.delete(qid); else labScriptOpen.add(qid);
+      const show = labScriptOpen.has(qid);
+      sfx('tap');
+      scrBtn.innerHTML = `${svg(show ? 'eyeOff' : 'eye')} ${show ? 'ซ่อนสคริปต์เสียง' : 'แสดงสคริปต์เสียง (ดูเมื่อฟังไม่ออก)'}`;
+      const el = $(`[data-dc-lscript="${qid}"]`);
+      if (el) el.hidden = !show;
+      return;
+    }
     const hintBtn = e.target.closest('[data-dc-hint]');
     if (hintBtn) {
       const qid = hintBtn.dataset.dcHint;
       if (labHintOpen.has(qid)) labHintOpen.delete(qid); else labHintOpen.add(qid);
       const show = labHintOpen.has(qid);
       sfx('tap');
-      hintBtn.innerHTML = `${svg(show ? 'eyeOff' : 'eye')} ${show ? 'ซ่อนคำแปลไทย' : 'ขอดูคำแปลไทย (ตัวช่วย)'}`;
-      const thEl = $(`[data-dc-lth="${qid}"]`);
-      if (thEl) thEl.hidden = !show;
+      hintBtn.innerHTML = `${svg(show ? 'eyeOff' : 'eye')} ${show ? 'ซ่อนคำแปลไทย' : 'ขอดูคำแปลไทย'}`;
+      const el = $(`[data-dc-lth="${qid}"]`);
+      if (el) el.hidden = !show;
       return;
     }
 
-    // 7. Mastery Case-Close Button (instant in-place!)
+    // 8. Mastery Toggle (instant in-place!)
     const mastBtn = e.target.closest('[data-dc-mast]');
     if (mastBtn) {
       const tid = mastBtn.dataset.dcMast;
       if (st.mastered[tid]) delete st.mastered[tid]; else st.mastered[tid] = true;
       saveState(); sfx(st.mastered[tid] ? 'on' : 'off');
       const on = !!st.mastered[tid];
-      mastBtn.classList.toggle('on', on);
-      const sp = mastBtn.querySelector('span'); if (sp) sp.textContent = on ? 'ปิดคดีนี้แล้ว' : 'บันทึกว่าเข้าใจ';
-      const card = mastBtn.closest('.dc-case'); if (card) card.classList.toggle('is-done', on);
+      $$(`[data-dc-mast="${tid}"]`).forEach(b => {
+        b.classList.toggle('on', on);
+        b.classList.toggle('is-done', on);
+        const sp = b.querySelector('span');
+        if (sp) sp.textContent = b.classList.contains('dc-pbtn') ? (on ? 'เข้าใจแล้ว' : 'เข้าใจคดีนี้') : (on ? 'เข้าใจคดีนี้แล้ว' : 'บันทึกว่าเข้าใจแล้ว');
+      });
+      const tocItem = $(`[data-dc-trap="${tid}"]`);
+      if (tocItem) {
+        tocItem.classList.toggle('done', on);
+        const existing = tocItem.querySelector('.dc-toc-chk');
+        if (on && !existing) tocItem.insertAdjacentHTML('beforeend', `<span class="dc-toc-chk" title="เข้าใจแล้ว">${svg('check')}</span>`);
+        if (!on && existing) existing.remove();
+      }
       const mCount = Object.values(st.mastered).filter(Boolean).length;
-      const mc = $('[data-dc-mcount]'); if (mc) mc.textContent = String(mCount);
-      const hm = $('[data-dc-hero-m]'); if (hm) hm.textContent = `${mCount}/${D.traps.length}`;
+      const mc = $('[data-dc-mcount]'); if (mc) mc.textContent = `${mCount} / ${D.traps.length}`;
       return;
     }
 
-    // 8. Trap Lab Answer Pick (instant in-place, zero scroll jump, reveals Thai + real source!)
+    // 9. Lab Answer Pick (instant in-place, zero scroll jump, audio uninterrupted!)
     const pickBtn = e.target.closest('[data-dc-pick]');
     if (pickBtn) {
       const [qid, idxStr] = pickBtn.dataset.dcPick.split(':');
@@ -910,7 +1526,7 @@
       const isRight = oi === q.ans;
       sfx(isRight ? 'correct' : 'wrong');
 
-      const card = pickBtn.closest('.dc-lab-card');
+      const card = $(`[data-dc-labcard="${qid}"]`);
       if (card) {
         card.classList.toggle('ok', isRight);
         card.classList.toggle('bad', !isRight);
@@ -921,27 +1537,34 @@
         });
         const stat = $(`[data-dc-lstat="${qid}"]`, card);
         if (stat) stat.innerHTML = isRight ? `${svg('check')} จับไต๋สำเร็จ!` : `${svg('cross')} ติดกับดักแล้ว!`;
-        const hrow = $(`[data-dc-hrow="${qid}"]`, card);
-        if (hrow) hrow.hidden = true;
-        const lth = $(`[data-dc-lth="${qid}"]`, card);
-        if (lth) lth.hidden = false;
-        const exp = $(`[data-dc-lexp="${qid}"]`, card);
-        if (exp) exp.hidden = false;
+        const srow = $(`[data-dc-srow="${qid}"]`, card); if (srow) srow.hidden = true;
+        const hrow = $(`[data-dc-hrow="${qid}"]`, card); if (hrow) hrow.hidden = true;
+        const scr  = $(`[data-dc-lscript="${qid}"]`, card); if (scr) scr.hidden = false;
+        const lth  = $(`[data-dc-lth="${qid}"]`, card); if (lth) lth.hidden = false;
+        const vd   = $(`[data-dc-verdict="${qid}"] strong`, card);
+        if (vd) vd.textContent = isRight ? 'จับไต๋ได้แม่นยำ!' : 'ข้อนี้โดนกับดักหลอก!';
+        const exp  = $(`[data-dc-lexp="${qid}"]`, card); if (exp) exp.hidden = false;
       }
-      const answered = Object.keys(st.labAns).length;
-      const correct = D.lab.filter(x => st.labAns[x.id] === x.ans).length;
-      const sc = $('[data-dc-lscore]'); if (sc) sc.innerHTML = `คะแนนจับไต๋: <b>${correct} / ${D.lab.length}</b> (ตอบแล้ว ${answered})`;
-      const hl = $('[data-dc-hero-l]'); if (hl) hl.textContent = `${correct}/${D.lab.length}`;
+
+      const cell = $(`[data-dc-qcell="${qid}"]`);
+      if (cell) { cell.classList.toggle('ok', isRight); cell.classList.toggle('bad', !isRight); }
+
+      const totalRight = D.lab.filter(x => st.labAns[x.id] === x.ans).length;
+      const totalAns = Object.keys(st.labAns).length;
+      const sc = $('[data-dc-lscore]'); if (sc) sc.innerHTML = `ทำถูก <strong>${totalRight} / ${D.lab.length}</strong> (ทำแล้ว ${totalAns})`;
+      const lc = $('[data-dc-lcount]'); if (lc) lc.textContent = `${totalRight} / ${D.lab.length}`;
       return;
     }
 
-    // 9. Reset Trap Lab
+    // 10. Reset Lab Answers
     if (e.target.closest('[data-dc-lab-reset]')) {
+      ClipPlayer.stop();
       st.labAns = {};
+      labScriptOpen.clear();
       labHintOpen.clear();
       saveState(); sfx('tap');
-      draw();
-      toast('รีเซ็ตด่านโจทย์จริงทั้งหมดแล้ว ลุยรอบใหม่ได้เลย', { icon: 'retry', ms: 1800 });
+      draw(false);
+      toast('รีเซ็ตคำตอบด่านโจทย์จริงทั้งหมดแล้ว', { icon: 'replay', ms: 1800 });
     }
   });
 })();
