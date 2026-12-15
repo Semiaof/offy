@@ -19,7 +19,7 @@ const Gate = (() => {
   const HASH = '25i5hqfoqe9';
   const MAX_LV = 4;                                   // highest open level while locked
   const LANGS = ['th', 'en', 'zh'];                   // open languages while locked (order as FIVE.L5)
-  const LOCKED_VIEWS = new Set(['library', 'book', 'hanzi']);
+  const LOCKED_VIEWS = new Set(['book', 'hanzi']);
   const TAPS = 7, TAP_GAP = 1500;                     // the secret: 7 taps on the home picture, each within 1.5 s of the last
 
   /** small, fast string hash (cyrb53) — enough to keep the word out of plain sight */

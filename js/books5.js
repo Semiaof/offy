@@ -28,7 +28,7 @@
   }
 
   const libShow = Library.show, bookShow = Book.show;
-  Library.show = function () { libShow.call(this); load(); };                       // warm it up while the shelf is open
+  Library.show = function () { libShow.call(this); if (typeof Gate === 'undefined' || Gate.open) load(); }; // warm it up only when unlocked
   Book.show = function (id) { if (IDS[id]) load(); return bookShow.call(this, id); };
 
   // a Chinese word in these books → the word library, searching for it

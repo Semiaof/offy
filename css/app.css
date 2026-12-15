@@ -841,6 +841,28 @@ body.immersive .start-bar .btn.primary { flex: 1; }
 .bk.soon::before { background: var(--surface-3); }
 .bk.soon .lk { position: absolute; right: 12px; top: 12px; width: 16px; height: 16px; opacity: .6; }
 @media (hover: hover) { .bk:not(.soon):hover { transform: translateY(-6px) rotate(-1.5deg); box-shadow: 0 20px 36px color-mix(in srgb, var(--c) 36%, transparent); } }
+/* Empty bookshelf state when password gate is still locked */
+.shelf.is-empty { display: block; }
+.shelf-empty {
+  max-width: 740px; margin: 12px auto 0; padding: clamp(22px, 3vw, 34px) clamp(18px, 3vw, 30px) 26px;
+  border-radius: 20px; background: var(--surface); border: 1px dashed var(--line-2);
+  text-align: center;
+}
+.shelf-case {
+  display: flex; flex-direction: column; gap: 22px; padding: 14px 10px 6px;
+  border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line);
+}
+.shelf-tier { position: relative; height: 64px; display: flex; align-items: flex-end; }
+.shelf-ledge {
+  display: block; width: 100%; height: 11px; border-radius: 5px;
+  background: linear-gradient(180deg, #dfd4be 0%, #cbbca1 100%);
+  box-shadow: 0 4px 10px rgba(34, 28, 18, .10), inset 0 1px 0 rgba(255, 255, 255, .55);
+}
+:root[data-theme="dark"] .shelf-ledge {
+  background: linear-gradient(180deg, #333942 0%, #262b33 100%);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, .35), inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+.shelf-empty-t { margin: 18px 0 0; font-size: 14px; font-weight: 500; color: var(--muted); }
 
 .reader { padding: clamp(18px, 2.8vw, 34px); max-width: none; margin: 0 auto; }
 #v-book .ph, .pager { max-width: none; margin-left: auto; margin-right: auto; }
@@ -965,7 +987,7 @@ body.immersive .toasts { bottom: auto; top: calc(70px + env(safe-area-inset-top)
 @media print { .nav, .toasts, .scrim, .sheet { display: none !important; } .main { margin: 0; } }
 
 /* ---------- friends' gate (js/gate.js) ---------- */
-html.gated .nav [data-nav="library"], html.gated .nav [data-nav="hanzi"],      /* locked parts are not shown at all */
+html.gated .nav [data-nav="hanzi"],                                           /* locked parts are not shown (library stays visible as an empty shelf) */
 html.gated .f-grp-book, html.gated #v-stats .lp.off,
 html.gated .js-cloud-btn, html.gated .v5-tag, html.gated #sCloudCard, html.gated h3.st:has(+ #sCloudCard) { display: none !important; }
 .gate { text-align: center; padding: 6px 4px 2px; }

@@ -465,11 +465,28 @@ const BOOK_META = {
 };
 const Library = {
   show() {
+    const shelf = $('#shelf'), lead = $('#v-library .lead');
+    if (typeof Gate !== 'undefined' && !Gate.open) {
+      if (lead) lead.hidden = true;
+      shelf.classList.add('is-empty');
+      shelf.innerHTML = `<div class="shelf-empty" role="status" aria-label="${esc(T('ชั้นหนังสือยังว่างเปล่า'))}">
+        <div class="shelf-case" aria-hidden="true">
+          <div class="shelf-tier"><span class="shelf-ledge"></span></div>
+          <div class="shelf-tier"><span class="shelf-ledge"></span></div>
+          <div class="shelf-tier"><span class="shelf-ledge"></span></div>
+        </div>
+        <p class="shelf-empty-t">${esc(T('ยังไม่มีหนังสือบนชั้นนี้'))}</p>
+      </div>`;
+      shelf.onclick = null;
+      return;
+    }
+    if (lead) lead.hidden = false;
+    shelf.classList.remove('is-empty');
     const ready = SHELF.filter(b => b.id), soon = SHELF.filter(b => !b.id);
-    $('#shelf').innerHTML = ready.concat(soon).map((b, i) => b.id
+    shelf.innerHTML = ready.concat(soon).map((b, i) => b.id
       ? `<a class="bk" href="#/book/${b.id}" style="--c:${BOOK_COLOR[b.c]};--i:${i}" aria-label="${esc(b.th)}"><span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${b.tag}</span></a>`
       : `<button class="bk soon" data-soon style="--i:${i}" aria-label="${esc(b.th)} ${T('เร็ว ๆ นี้')}">${ic('lock', 'lk')}<span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${T('เร็ว ๆ นี้')}</span></button>`).join('');
-    $('#shelf').onclick = e => { if (e.target.closest('[data-soon]')) toast(`${T('เล่มนี้กำลังจัดทำเนื้อหา')}`, { icon: 'lock' }); };
+    shelf.onclick = e => { if (e.target.closest('[data-soon]')) toast(`${T('เล่มนี้กำลังจัดทำเนื้อหา')}`, { icon: 'lock' }); };
   }
 };
 const Book = {
@@ -852,6 +869,7 @@ function boot() {
   }
 
   if (typeof Room !== 'undefined') Room.init();
+  if (typeof LimuPack !== 'undefined' && LimuPack.initGlobal) LimuPack.initGlobal();
   Router.start();
   if (Store.migrated) setTimeout(() => toast(/^v\d$/.test(Store.migrated) ? `${T('นำความคืบหน้าจาก')} new offy ${Store.migrated} ${T('มาให้แล้ว')}` : `${T('นำความคืบหน้าจากเวอร์ชันเก่ามาให้แล้ว')}`, { icon: 'check', ms: 3600 }), 700);
   appFeel();
