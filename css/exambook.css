@@ -836,3 +836,9 @@
   .dc-actrls { grid-column: 1 / -1; justify-content: flex-end; }
   #v-book.dc-on .prose .dc .dc-oa-why { padding-left: 0; }
 }
+@media (max-width: 520px) {
+  .dc-bar { padding: 9px 12px; gap: 8px; }
+  .dc-bar-crumb { display: none; }
+  .dc-ctrl, .dc-toc-toggle { padding: 5px 10px; font-size: 12px; }
+  .dc-pager .dc-pbtn { flex: 1 1 auto; justify-content: center; }
+}
