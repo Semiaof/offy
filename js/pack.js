@@ -843,17 +843,22 @@ window.LimuPack = (function () {
     return c.length === 6 ? `${c.slice(0, 3)}-${c.slice(3)}` : c;
   }
 
+  /* Dedicated Supabase Project #2 (hosts limu-packs Storage + Duel Room, isolated from personal Cloud Sync) */
+  const PACK_SUPA_URL = 'https://ojdcwheatjvludlywaaa.supabase.co';
+  const PACK_SUPA_KEY = 'sb_publishable_v9wbSBVzGqhZe6WEzp5uvw_XR1VzIKl';
+
   function getSupaCfg() {
-    if (typeof Cloud !== 'undefined' && Cloud.getConfig) return Cloud.getConfig();
-    return { url: '', key: '' };
+    try {
+      const saved = JSON.parse(localStorage.getItem('offy.v6.room_supa') || 'null') || {};
+      if (saved.url && saved.key) return { url: saved.url, key: saved.key };
+    } catch (e) {}
+    return { url: PACK_SUPA_URL, key: PACK_SUPA_KEY };
   }
 
   function supaHeaders(extra) {
     const cfg = getSupaCfg();
     const h = { apikey: cfg.key, ...(extra || {}) };
-    const tok = (typeof Cloud !== 'undefined' && Cloud.user && Cloud.user.token)
-      || (cfg.key && cfg.key.startsWith('eyJ') ? cfg.key : '');
-    if (tok && tok.startsWith('eyJ')) h.Authorization = `Bearer ${tok}`;
+    if (cfg.key && cfg.key.startsWith('eyJ')) h.Authorization = `Bearer ${cfg.key}`;
     return h;
   }
 
