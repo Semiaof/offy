@@ -28,11 +28,15 @@ window.LimuPack = (function () {
   const MEDIA_RE = /^(?:audio|data)\/.+\.(?:mp3|wav|m4a|ogg|jpg|jpeg|png|webp)$/i;
 
   const BUCKET = 'limu-packs';
-  const CHUNK_BYTES = 20 * 1024 * 1024; // 20 MB per chunk (< Supabase 50 MB object limit)
+  const PUBLIC_APP_URL = 'https://semiaof.github.io/offy/';
+  const CHUNK_BYTES = 8 * 1024 * 1024; // 8 MB per chunk (VPN & mobile-friendly, well under 50 MB limit)
+  const XHR_TIMEOUT_MS = 90000;
   const DROP_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
   const DROPS_LS_KEY = 'limu.cloudDrops.v1';
   const PENDING_SS_KEY = 'limu.pendingPack';
   const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const IS_HTTP_LOCAL = /^https?:$/.test(location.protocol) && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
+  const IS_ANY_LOCAL = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|::1|192\.168\.|10\.|100\.)/.test(location.hostname);
 
   let _dbPromise = null;
   const _urlCache = new Map(); // blobKey -> objectURL
@@ -478,13 +482,14 @@ window.LimuPack = (function () {
           title: title || 'Library of Limu · Pack',
           text: 'ไฟล์แพ็กหนังสือ Library of Limu (.limupack) — เปิดในแอปเพื่อนำเข้าได้ทันที'
         });
-        return { shared: true, cancelled: false };
+        return { shared: true, cancelled: false, needsGesture: false };
       } catch (err) {
-        if (err && err.name === 'AbortError') return { shared: false, cancelled: true };
+        if (err && err.name === 'AbortError') return { shared: false, cancelled: true, needsGesture: false };
+        if (err && err.name === 'NotAllowedError') return { shared: false, cancelled: false, needsGesture: true };
       }
     }
     downloadBlob(blob, filename);
-    return { shared: false, cancelled: false };
+    return { shared: false, cancelled: false, needsGesture: false };
   }
 
   /* Import a single LIMUPK01 Blob/File slice into IndexedDB */
@@ -703,33 +708,41 @@ window.LimuPack = (function () {
     };
   }
 
-  /* Build a .limupack Blob from Local Course/Exam files without downloading */
-  async function buildLocalBlob(meta, data, onProgress) {
+  /* Build a .limupack Blob from Local Course/Exam files (NEVER silently outputs hollow audio-less packs!) */
+  async function buildLocalBlob(meta, data, onProgress, op) {
     if (!data) throw new Error('ยังไม่ได้โหลดข้อมูลของชุดนี้');
     const paths = collectMediaPaths(data);
     const entries = [];
-    let skippedMedia = 0;
-    let fileProtoBlocked = false;
+    const failedPaths = [];
 
     for (let i = 0; i < paths.length; i++) {
+      checkAborted(op);
       const p = paths[i];
       if (onProgress) onProgress(10 + Math.round((i / Math.max(1, paths.length)) * 75), `กำลังรวมไฟล์สื่อ (${i + 1}/${paths.length})...`);
       try {
-        const res = await fetch(p);
+        const res = await fetch(p, { cache: 'no-cache' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const buf = await res.arrayBuffer();
+        if (!buf || !buf.byteLength) throw new Error('Empty file');
         entries.push({ path: p, mime: guessMime(p), buf });
       } catch (err) {
-        skippedMedia++;
-        if (location.protocol === 'file:') fileProtoBlocked = true;
+        failedPaths.push(p);
       }
     }
+
+    if (failedPaths.length > 0) {
+      if (location.protocol === 'file:') {
+        throw new Error(`เปิดผ่าน file:// เบราว์เซอร์บล็อกการอ่านไฟล์เสียง/รูป (${failedPaths.length}/${paths.length} ไฟล์) — กรุณาเปิดผ่าน http://127.0.0.1:8765 เพื่อส่งออกให้ครบทั้งเสียงและรูป`);
+      }
+      throw new Error(`โหลดไฟล์สื่อไม่สำเร็จ ${failedPaths.length}/${paths.length} ไฟล์ (เช่น ${failedPaths[0]}) — ตรวจสอบว่าเซิร์ฟเวอร์ localhost ยังเปิดอยู่หรือไม่`);
+    }
+
     if (onProgress) onProgress(90, 'กำลังแพ็กไฟล์ .limupack...');
     const blob = buildBlob(meta, data, entries);
     const filename = `${meta.kind === 'course' ? meta.id + '_course' : meta.id}.limupack`;
     return {
       blob, filename, title: meta.titleZh || meta.id,
-      bytes: blob.size, mediaCount: entries.length, skippedMedia, fileProtoBlocked
+      bytes: blob.size, mediaCount: entries.length, skippedMedia: 0, fileProtoBlocked: false
     };
   }
 
@@ -747,52 +760,65 @@ window.LimuPack = (function () {
     return res;
   }
 
-  async function resolvePackBlob(kind, id, onProgress) {
+  async function resolvePackBlob(kind, id, onProgress, op) {
     const stored = await list(kind);
-    if (stored.some(x => x.id === id)) {
-      return buildStoredBlob(kind, id, onProgress);
+    const hasStored = stored.some(x => x.id === id);
+
+    // On http://127.0.0.1 / localhost, prefer fresh local disk sources so newly updated books ALWAYS export fresh!
+    const tryLocalFirst = async () => {
+      if (kind === 'course') {
+        const api = window.OFFY_COURSE_API;
+        const cat = api && api.listCatalog().find(c => c.key === id);
+        if (!cat || !cat.src) return null;
+        if (onProgress) onProgress(8, `กำลังโหลดข้อมูลล่าสุด ${cat.zh}...`);
+        if (IS_HTTP_LOCAL && window.OFFY_COURSE && window.OFFY_COURSE[cat.key]) delete window.OFFY_COURSE[cat.key];
+        const data = await api.ensurePack(cat);
+        if (!data) throw new Error('ไม่สามารถโหลดเนื้อหาหนังสือเรียนชุดนี้ได้');
+        const meta = {
+          kind: 'course', id: cat.key,
+          titleZh: data.titleZh || cat.zh,
+          titleTh: data.titleTh || `หนังสือเรียน ${cat.title} (HSK 3.0)`,
+          level: cat.title, system: '3.0',
+          tier: ['1', '2', '3'].includes(cat.lv) ? '1-3' : '4-6',
+          lv: cat.lv.replace(/[ab]$/i, ''),
+          badge: 'หนังสือเรียน HSK 3.0',
+          summary: `${cat.en} · ${cat.sub} · ${cat.audio}`,
+          tags: [cat.title, cat.sub, 'เสียงแท้']
+        };
+        return buildLocalBlob(meta, data, onProgress, op);
+      }
+      if (kind === 'exam') {
+        const api = window.OFFY_EXAM_API;
+        const cat = api && api.listCatalog().find(c => c.id === id);
+        if (!cat || !cat.src || !cat.localReady) return null;
+        if (onProgress) onProgress(8, `กำลังโหลดข้อมูลล่าสุด ${cat.zh}...`);
+        if (IS_HTTP_LOCAL && window.OFFY_EXAM && window.OFFY_EXAM[cat.id]) delete window.OFFY_EXAM[cat.id];
+        const data = await api.ensurePack(id);
+        if (!data) throw new Error('ไม่สามารถโหลดข้อมูลชุดข้อสอบนี้ได้');
+        const meta = {
+          kind: 'exam', id: cat.id,
+          titleZh: (data.meta && data.meta.titleZh) || cat.zh,
+          titleTh: (data.meta && data.meta.titleTh) || cat.th,
+          level: cat.level, system: cat.system || '3.0',
+          tier: cat.tier || '4-6', lv: cat.lv || '4',
+          badge: cat.badge || 'ข้อสอบ HSK',
+          code: (data.meta && data.meta.code) || '',
+          summary: cat.meta || '',
+          tags: cat.tags || []
+        };
+        return buildLocalBlob(meta, data, onProgress, op);
+      }
+      return null;
+    };
+
+    if (IS_HTTP_LOCAL) {
+      const localRes = await tryLocalFirst();
+      if (localRes) return localRes;
     }
-    if (kind === 'course') {
-      const api = window.OFFY_COURSE_API;
-      const cat = api && api.listCatalog().find(c => c.key === id);
-      if (!cat) throw new Error('ไม่พบข้อมูลหนังสือเรียนชุดนี้');
-      if (onProgress) onProgress(8, `กำลังโหลดข้อมูล ${cat.zh}...`);
-      const data = await api.ensurePack(cat);
-      if (!data) throw new Error('ไม่สามารถโหลดเนื้อหาหนังสือเรียนชุดนี้ได้');
-      const meta = {
-        kind: 'course', id: cat.key,
-        titleZh: data.titleZh || cat.zh,
-        titleTh: data.titleTh || `หนังสือเรียน ${cat.title} (HSK 3.0)`,
-        level: cat.title, system: '3.0',
-        tier: ['1', '2', '3'].includes(cat.lv) ? '1-3' : '4-6',
-        lv: cat.lv.replace(/[ab]$/i, ''),
-        badge: 'หนังสือเรียน HSK 3.0',
-        summary: `${cat.en} · ${cat.sub} · ${cat.audio}`,
-        tags: [cat.title, cat.sub, 'เสียงแท้']
-      };
-      return buildLocalBlob(meta, data, onProgress);
-    }
-    if (kind === 'exam') {
-      const api = window.OFFY_EXAM_API;
-      const cat = api && api.listCatalog().find(c => c.id === id);
-      if (!cat) throw new Error('ไม่พบข้อมูลชุดข้อสอบนี้');
-      if (onProgress) onProgress(8, `กำลังโหลดข้อมูล ${cat.zh}...`);
-      const data = await api.ensurePack(id);
-      if (!data) throw new Error('ไม่สามารถโหลดข้อมูลชุดข้อสอบนี้ได้');
-      const meta = {
-        kind: 'exam', id: cat.id,
-        titleZh: (data.meta && data.meta.titleZh) || cat.zh,
-        titleTh: (data.meta && data.meta.titleTh) || cat.th,
-        level: cat.level, system: cat.system || '3.0',
-        tier: cat.tier || '4-6', lv: cat.lv || '4',
-        badge: cat.badge || 'ข้อสอบ HSK',
-        code: (data.meta && data.meta.code) || '',
-        summary: cat.meta || '',
-        tags: cat.tags || []
-      };
-      return buildLocalBlob(meta, data, onProgress);
-    }
-    throw new Error('ไม่รองรับชนิดแพ็กนี้');
+    if (hasStored) return buildStoredBlob(kind, id, onProgress);
+    const fallbackLocal = await tryLocalFirst();
+    if (fallbackLocal) return fallbackLocal;
+    throw new Error('ไม่พบข้อมูลแพ็กนี้ในเครื่อง');
   }
 
   async function remove(kind, id) {
@@ -873,34 +899,90 @@ window.LimuPack = (function () {
     try { localStorage.setItem(DROPS_LS_KEY, JSON.stringify(listD.slice(0, 12))); } catch (e) {}
   }
 
-  function magicLinkFor(code) {
-    if (/^https?:/.test(location.protocol)) {
-      return `${location.origin}${location.pathname}?pack=${code}`;
+  /* Cancellation handle for active cloud/local operations */
+  let activeOp = null;
+  function createOp() {
+    const op = {
+      aborted: false,
+      xhrs: new Set(),
+      abort() {
+        if (this.aborted) return;
+        this.aborted = true;
+        this.xhrs.forEach(x => { try { x.abort(); } catch (e) {} });
+        this.xhrs.clear();
+      }
+    };
+    activeOp = op;
+    return op;
+  }
+  function checkAborted(op) {
+    if (op && op.aborted) {
+      const err = new Error('ยกเลิกรายการแล้ว');
+      err.aborted = true;
+      throw err;
     }
-    return `?pack=${code}`;
   }
 
-  function xhrUpload(url, headers, blob, onPct) {
+  /* Always generate a real public HTTPS link so QR codes created on localhost/127.0.0.1 scan cleanly on iPad/iPhone! */
+  function magicLinkFor(code) {
+    if (/^https?:$/.test(location.protocol) && !IS_ANY_LOCAL) {
+      return `${location.origin}${location.pathname}?pack=${code}`;
+    }
+    return `${PUBLIC_APP_URL}?pack=${code}`;
+  }
+
+  function xhrTransfer({ method, url, headers, body, responseType, onProgress, op }) {
     return new Promise((resolve, reject) => {
+      if (op && op.aborted) { const e = new Error('ยกเลิกรายการแล้ว'); e.aborted = true; reject(e); return; }
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', url, true);
-      Object.entries(headers).forEach(([k, v]) => xhr.setRequestHeader(k, v));
-      xhr.upload.onprogress = e => {
-        if (e.lengthComputable && onPct) onPct(e.loaded / Math.max(1, e.total));
-      };
+      if (op) op.xhrs.add(xhr);
+      const done = () => { if (op) op.xhrs.delete(xhr); };
+
+      xhr.open(method, url, true);
+      xhr.timeout = XHR_TIMEOUT_MS;
+      if (responseType) xhr.responseType = responseType;
+      Object.entries(headers || {}).forEach(([k, v]) => xhr.setRequestHeader(k, v));
+
+      const progTarget = method === 'POST' ? xhr.upload : xhr;
+      if (onProgress && progTarget) {
+        progTarget.onprogress = e => {
+          if (e.lengthComputable) onProgress(e.loaded, e.total);
+        };
+      }
       xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText);
+        done();
+        if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.response);
         else {
-          let detail = xhr.responseText || `HTTP ${xhr.status}`;
+          let detail = (typeof xhr.response === 'string' ? xhr.response : '') || `HTTP ${xhr.status}`;
           try { const j = JSON.parse(detail); detail = j.message || j.error || detail; } catch (e) {}
           const err = new Error(detail);
           err.status = xhr.status;
           reject(err);
         }
       };
-      xhr.onerror = () => reject(new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต'));
-      xhr.send(blob);
+      xhr.onabort = () => { done(); const e = new Error('ยกเลิกรายการแล้ว'); e.aborted = true; reject(e); };
+      xhr.ontimeout = () => { done(); reject(new Error('หมดเวลาเชื่อมต่อเซิร์ฟเวอร์ (Timeout) — หากเปิด VPN ลองปิดหรือส่งใหม่อีกครั้ง')); };
+      xhr.onerror = () => { done(); reject(new Error('เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต')); };
+      xhr.send(body || null);
     });
+  }
+
+  async function withRetry(fn, maxAttempts, op, onRetry) {
+    let lastErr;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      checkAborted(op);
+      try {
+        return await fn(attempt);
+      } catch (err) {
+        lastErr = err;
+        if (err && (err.aborted || [400, 401, 403, 404, 413].includes(err.status))) throw err;
+        if (attempt < maxAttempts) {
+          if (onRetry) onRetry(attempt, maxAttempts);
+          await new Promise(r => setTimeout(r, attempt * 1100));
+        }
+      }
+    }
+    throw lastErr;
   }
 
   function isBucketSetupError(err) {
@@ -921,56 +1003,96 @@ create policy "limu_packs_rw" on storage.objects
   using (bucket_id = 'limu-packs')
   with check (bucket_id = 'limu-packs');`;
 
-  async function cloudUploadBlob(blob, info, onProgress) {
+  async function cloudUploadBlob(blob, info, onProgress, op) {
     const cfg = getSupaCfg();
     if (!cfg.url || !cfg.key) throw new Error('ยังไม่ได้ตั้งค่า Supabase ในแอป');
 
     const code = genTransferCode();
     const chunks = Math.max(1, Math.ceil(blob.size / CHUNK_BYTES));
+    const uploadedPrefixes = [];
+    let uploadedBytesBase = 0;
 
-    for (let i = 0; i < chunks; i++) {
-      const slice = blob.slice(i * CHUNK_BYTES, Math.min(blob.size, (i + 1) * CHUNK_BYTES));
-      const partName = `part_${String(i).padStart(3, '0')}.bin`;
-      const uploadUrl = `${cfg.url}/storage/v1/object/${BUCKET}/drops/${code}/${partName}`;
-      await xhrUpload(
-        uploadUrl,
-        supaHeaders({ 'Content-Type': 'application/octet-stream', 'x-upsert': 'true' }),
-        slice,
-        frac => {
-          if (onProgress) {
-            const pct = Math.min(95, Math.round(((i + frac) / chunks) * 92) + 3);
-            onProgress(pct, `กำลังอัปโหลดส่วนที่ ${i + 1}/${chunks} (${fmtBytes(blob.size)})...`);
+    try {
+      for (let i = 0; i < chunks; i++) {
+        checkAborted(op);
+        const start = i * CHUNK_BYTES;
+        const end = Math.min(blob.size, start + CHUNK_BYTES);
+        const slice = blob.slice(start, end);
+        const partName = `part_${String(i).padStart(3, '0')}.bin`;
+        const objPath = `drops/${code}/${partName}`;
+        const uploadUrl = `${cfg.url}/storage/v1/object/${BUCKET}/${objPath}`;
+
+        await withRetry(
+          () => xhrTransfer({
+            method: 'POST',
+            url: uploadUrl,
+            headers: supaHeaders({ 'Content-Type': 'application/octet-stream', 'x-upsert': 'true' }),
+            body: slice,
+            op,
+            onProgress: (loaded) => {
+              if (onProgress) {
+                const sent = Math.min(blob.size, uploadedBytesBase + loaded);
+                const pct = Math.min(95, Math.round((sent / Math.max(1, blob.size)) * 92) + 3);
+                onProgress(pct, `กำลังอัปโหลดส่วนที่ ${i + 1}/${chunks} (${fmtBytes(sent)} / ${fmtBytes(blob.size)})`);
+              }
+            }
+          }),
+          3,
+          op,
+          (att, max) => {
+            if (onProgress) onProgress(Math.round((uploadedBytesBase / Math.max(1, blob.size)) * 92) + 3, `เน็ตสะดุด กำลังลองอัปโหลดส่วนที่ ${i + 1}/${chunks} ใหม่ (${att}/${max})...`);
           }
-        }
+        );
+
+        uploadedPrefixes.push(objPath);
+        uploadedBytesBase = end;
+      }
+
+      checkAborted(op);
+      if (onProgress) onProgress(96, 'กำลังสร้างรหัส 6 หลักและ QR Code...');
+      const now = Date.now();
+      const meta = {
+        v: 1,
+        code,
+        filename: info.filename || 'pack.limupack',
+        title: info.title || 'Library of Limu Pack',
+        packCount: info.packCount || 1,
+        totalBytes: blob.size,
+        chunks,
+        chunkSize: CHUNK_BYTES,
+        createdAt: now,
+        expiresAt: now + DROP_TTL_MS
+      };
+      const metaPath = `drops/${code}/meta.json`;
+      await withRetry(
+        () => xhrTransfer({
+          method: 'POST',
+          url: `${cfg.url}/storage/v1/object/${BUCKET}/${metaPath}`,
+          headers: supaHeaders({ 'Content-Type': 'application/json', 'x-upsert': 'true' }),
+          body: new Blob([JSON.stringify(meta)], { type: 'application/json' }),
+          op
+        }),
+        3,
+        op
       );
+      uploadedPrefixes.push(metaPath);
+
+      const recent = loadRecentDrops().filter(d => d.code !== code);
+      recent.unshift(meta);
+      saveRecentDrops(recent);
+      if (onProgress) onProgress(100, 'พร้อมแชร์แล้ว!');
+      return meta;
+    } catch (err) {
+      // Automatic orphan cleanup so partial uploads NEVER waste free Supabase 1 GB storage!
+      if (uploadedPrefixes.length) {
+        fetch(`${cfg.url}/storage/v1/object/${BUCKET}`, {
+          method: 'DELETE',
+          headers: supaHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ prefixes: uploadedPrefixes })
+        }).catch(() => {});
+      }
+      throw err;
     }
-
-    if (onProgress) onProgress(96, 'กำลังสร้างรหัส 6 หลักและ QR Code...');
-    const now = Date.now();
-    const meta = {
-      v: 1,
-      code,
-      filename: info.filename || 'pack.limupack',
-      title: info.title || 'Library of Limu Pack',
-      packCount: info.packCount || 1,
-      totalBytes: blob.size,
-      chunks,
-      chunkSize: CHUNK_BYTES,
-      createdAt: now,
-      expiresAt: now + DROP_TTL_MS
-    };
-    const metaBlob = new Blob([JSON.stringify(meta)], { type: 'application/json' });
-    await xhrUpload(
-      `${cfg.url}/storage/v1/object/${BUCKET}/drops/${code}/meta.json`,
-      supaHeaders({ 'Content-Type': 'application/json', 'x-upsert': 'true' }),
-      metaBlob
-    );
-
-    const recent = loadRecentDrops().filter(d => d.code !== code);
-    recent.unshift(meta);
-    saveRecentDrops(recent);
-    if (onProgress) onProgress(100, 'พร้อมแชร์แล้ว!');
-    return meta;
   }
 
   async function cloudFetchMeta(code) {
@@ -998,24 +1120,43 @@ create policy "limu_packs_rw" on storage.objects
     return meta;
   }
 
-  async function cloudDownloadAndImport(code, onProgress) {
+  async function cloudDownloadAndImport(code, onProgress, op) {
     const cfg = getSupaCfg();
     const meta = await cloudFetchMeta(code);
     const c = meta.code;
     const chunks = Math.max(1, meta.chunks || 1);
     const parts = [];
+    let gotBytesBase = 0;
 
     for (let i = 0; i < chunks; i++) {
+      checkAborted(op);
       const partName = `part_${String(i).padStart(3, '0')}.bin`;
-      if (onProgress) onProgress(Math.round((i / chunks) * 75) + 5, `กำลังดาวน์โหลดส่วนที่ ${i + 1}/${chunks} (${fmtBytes(meta.totalBytes)})...`);
-      let res = await fetch(`${cfg.url}/storage/v1/object/public/${BUCKET}/drops/${c}/${partName}`);
-      if (res.status === 400 || res.status === 401 || res.status === 403) {
-        res = await fetch(`${cfg.url}/storage/v1/object/${BUCKET}/drops/${c}/${partName}`, { headers: supaHeaders() });
-      }
-      if (!res.ok) throw new Error(`ดาวน์โหลดส่วนที่ ${i + 1} ไม่สำเร็จ (HTTP ${res.status})`);
-      parts.push(await res.arrayBuffer());
+      const pubUrl = `${cfg.url}/storage/v1/object/public/${BUCKET}/drops/${c}/${partName}`;
+      const buf = await withRetry(
+        () => xhrTransfer({
+          method: 'GET',
+          url: pubUrl,
+          responseType: 'arraybuffer',
+          op,
+          onProgress: (loaded) => {
+            if (onProgress) {
+              const got = Math.min(meta.totalBytes || (gotBytesBase + loaded), gotBytesBase + loaded);
+              const pct = Math.min(78, Math.round((got / Math.max(1, meta.totalBytes || 1)) * 74) + 4);
+              onProgress(pct, `กำลังดาวน์โหลดส่วนที่ ${i + 1}/${chunks} (${fmtBytes(got)} / ${fmtBytes(meta.totalBytes)})`);
+            }
+          }
+        }),
+        3,
+        op,
+        (att, max) => {
+          if (onProgress) onProgress(Math.round((gotBytesBase / Math.max(1, meta.totalBytes || 1)) * 74) + 4, `เน็ตสะดุด กำลังโหลดส่วนที่ ${i + 1}/${chunks} ใหม่ (${att}/${max})...`);
+        }
+      );
+      parts.push(buf);
+      gotBytesBase += buf.byteLength;
     }
 
+    checkAborted(op);
     const fullBlob = new Blob(parts, { type: 'application/octet-stream' });
     fullBlob.name = meta.filename || `${c}.limupack`;
     const imported = await importFile(fullBlob, (pct, msg) => {
@@ -1024,13 +1165,25 @@ create policy "limu_packs_rw" on storage.objects
     return { meta, imported };
   }
 
-  async function directUrlDownloadAndImport(urlStr, onProgress) {
+  async function directUrlDownloadAndImport(urlStr, onProgress, op) {
     const u = String(urlStr || '').trim();
     if (!/^https?:\/\//i.test(u)) throw new Error('ลิงก์ต้องขึ้นต้นด้วย https:// หรือ http://');
-    if (onProgress) onProgress(10, 'กำลังดาวน์โหลดไฟล์จากลิงก์...');
-    const res = await fetch(u);
-    if (!res.ok) throw new Error(`ดาวน์โหลดไม่สำเร็จ (HTTP ${res.status})`);
-    const buf = await res.arrayBuffer();
+    if (onProgress) onProgress(8, 'กำลังดาวน์โหลดไฟล์จากลิงก์...');
+    const buf = await withRetry(
+      () => xhrTransfer({
+        method: 'GET',
+        url: u,
+        responseType: 'arraybuffer',
+        op,
+        onProgress: (loaded, total) => {
+          if (onProgress && total > 0) {
+            onProgress(Math.min(54, Math.round((loaded / total) * 48) + 6), `กำลังดาวน์โหลด (${fmtBytes(loaded)} / ${fmtBytes(total)})`);
+          }
+        }
+      }),
+      2,
+      op
+    );
     const blob = new Blob([buf], { type: 'application/octet-stream' });
     const cleanName = (u.split('/').pop() || 'pack.limupack').split('?')[0];
     blob.name = cleanName || 'pack.limupack';
@@ -1047,15 +1200,17 @@ create policy "limu_packs_rw" on storage.objects
     const prefixes = [`drops/${c}/meta.json`];
     const n = Math.max(1, chunksCount || 1);
     for (let i = 0; i < n; i++) prefixes.push(`drops/${c}/part_${String(i).padStart(3, '0')}.bin`);
+    let serverOk = false;
     try {
-      await fetch(`${cfg.url}/storage/v1/object/${BUCKET}`, {
+      const res = await fetch(`${cfg.url}/storage/v1/object/${BUCKET}`, {
         method: 'DELETE',
         headers: supaHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ prefixes })
       });
+      serverOk = res.ok;
     } catch (e) {}
     saveRecentDrops(loadRecentDrops().filter(d => d.code !== c));
-    return true;
+    return serverOk;
   }
 
   /* =====================================================================
@@ -1120,13 +1275,13 @@ create policy "limu_packs_rw" on storage.objects
     }
   }
 
-  /* Show Share Code + Real Scannable QR Sheet */
+  /* Show Share Code + Real Scannable QR Sheet (Always points QR/Link to public HTTPS site!) */
   function openShareCodeSheet(meta) {
     if (typeof Sheet === 'undefined' || !Sheet.open) return;
     const link = magicLinkFor(meta.code);
-    const hasHttp = /^https?:/.test(location.protocol);
-    const qrHtml = hasHttp ? QRGen.svg(link, 196) : QRGen.svg(meta.code, 196);
+    const qrHtml = QRGen.svg(link, 200);
     const expDate = meta.expiresAt ? new Date(meta.expiresAt).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) : '7 วัน';
+    const chatMsg = `แพ็กหนังสือ Library of Limu (${meta.title})\nรหัสรับหนังสือ: ${fmtCode(meta.code)}\nลิงก์ติดตั้ง 1 คลิก: ${link}`;
 
     const body = `<div class="pk-sheet">
       <div class="pk-sheet-eyebrow">ส่งหนังสือผ่านรหัส & QR (คลังส่วนตัว)</div>
@@ -1136,18 +1291,21 @@ create policy "limu_packs_rw" on storage.objects
       <div class="pk-code-box">
         <span class="pk-code-lbl">รหัสรับหนังสือ 6 หลัก</span>
         <strong class="pk-code-val">${escH(fmtCode(meta.code))}</strong>
-        <button type="button" class="btn sm" data-pks-copy="${escH(meta.code)}">${pkSvg('copy')} คัดลอกรหัส</button>
+        <div class="pk-code-acts">
+          <button type="button" class="btn sm" data-pks-copy="${escH(meta.code)}">${pkSvg('copy')} คัดลอกรหัส</button>
+          <button type="button" class="btn sm" data-pks-chat="1">${pkSvg('share')} คัดลอกข้อความส่งแชต</button>
+        </div>
       </div>
 
       <div class="pk-qr-wrap">
         ${qrHtml}
-        <small>${hasHttp ? 'ใช้กล้องมือถืออีกเครื่องสแกนเพื่อเปิดหน้าติดตั้งทันที' : 'สแกนหรือนำรหัส 6 หลักไปกรอกในหน้าตั้งค่าของอีกเครื่อง'}</small>
+        <small>ใช้กล้องมือถือ / iPad สแกนเพื่อเปิดหน้าติดตั้งทันที</small>
       </div>
 
-      ${hasHttp ? `<div class="pk-link-box">
+      <div class="pk-link-box">
         <input class="input" type="text" readonly value="${escH(link)}" aria-label="ลิงก์ติดตั้ง 1 คลิก">
         <button type="button" class="btn sm primary" data-pks-copy="${escH(link)}">${pkSvg('link')} คัดลอกลิงก์</button>
-      </div>` : ''}
+      </div>
     </div>`;
 
     const foot = `
@@ -1158,6 +1316,7 @@ create policy "limu_packs_rw" on storage.objects
     const sb = document.getElementById('sheetBody');
     const sf = document.getElementById('sheetFoot');
     if (sb) sb.onclick = e => {
+      if (e.target.closest('[data-pks-chat]')) { copyText(chatMsg, 'คัดลอกข้อความพร้อมรหัสและลิงก์แล้ว'); return; }
       const cb = e.target.closest('[data-pks-copy]');
       if (cb) copyText(cb.dataset.pksCopy, 'คัดลอกเรียบร้อยแล้ว');
     };
@@ -1166,10 +1325,41 @@ create policy "limu_packs_rw" on storage.objects
       const db = e.target.closest('[data-pks-del]');
       if (db) {
         const [c, ch] = db.dataset.pksDel.split(':');
-        await cloudDeleteDrop(c, +ch);
+        const ok = await cloudDeleteDrop(c, +ch);
         Sheet.close();
         await renderSettingsHub();
-        if (typeof toast === 'function') toast(`ลบรหัส ${fmtCode(c)} ออกจากคลาวด์แล้ว`, { icon: 'check', ms: 2600 });
+        if (typeof toast === 'function') toast(ok ? `ลบรหัส ${fmtCode(c)} ออกจากคลาวด์แล้ว` : `ลบรายการ ${fmtCode(c)} ออกจากหน้านี้แล้ว (ตรวจสอบคลาวด์อีกครั้งหากออฟไลน์)`, { icon: 'check', ms: 3000 });
+      }
+    };
+  }
+
+  /* Fresh User-Gesture Sheet for iOS/iPadOS Safari when packing took too long for navigator.share() */
+  function openReadyShareSheet(res) {
+    if (typeof Sheet === 'undefined' || !Sheet.open) { downloadBlob(res.blob, res.filename); return; }
+    const body = `<div class="pk-sheet">
+      <div class="pk-sheet-eyebrow">แพ็กไฟล์พร้อมส่งแล้ว</div>
+      <h2 class="pk-sheet-title"><span class="hz" lang="zh-Hans">${escH(res.title)}</span></h2>
+      <p class="pk-sheet-sub">${escH(res.filename)} · ขนาด ${escH(fmtBytes(res.bytes))}</p>
+      <p class="pk-sheet-hint">แตะปุ่มด้านล่างเพื่อเปิดเมนูแชร์ของเครื่อง (AirDrop / LINE / Messenger) หรือบันทึกลงเครื่อง</p>
+    </div>`;
+    const foot = `
+      <button type="button" class="btn" data-pksh-dl="1">${icH('down')} บันทึกไฟล์</button>
+      <button type="button" class="btn primary" data-pksh-go="1">${pkSvg('share')} แตะเพื่อแชร์ทันที</button>`;
+    Sheet.open(body, foot);
+    const sf = document.getElementById('sheetFoot');
+    if (sf) sf.onclick = async e => {
+      if (e.target.closest('[data-pksh-dl]')) {
+        Sheet.close();
+        downloadBlob(res.blob, res.filename);
+        if (typeof toast === 'function') toast(`บันทึก ${res.filename} แล้ว (${fmtBytes(res.bytes)})`, { icon: 'check', ms: 3500 });
+        return;
+      }
+      if (e.target.closest('[data-pksh-go]')) {
+        Sheet.close();
+        const sh = await shareOrDownload(res.blob, res.filename, res.title);
+        if (!sh.cancelled && typeof toast === 'function') {
+          toast(sh.shared ? `แชร์ ${res.filename} เรียบร้อย` : `บันทึก ${res.filename} แล้ว`, { icon: 'check', ms: 3500 });
+        }
       }
     };
   }
@@ -1282,23 +1472,22 @@ create policy "limu_packs_rw" on storage.objects
   }
 
   /* Build 1-file bundle containing ALL ready course + exam packs */
-  async function buildAllBundleBlob(onProgress) {
+  async function buildAllBundleBlob(onProgress, op) {
     const { items } = await getAllReadyDescriptors();
     if (!items.length) throw new Error('ยังไม่มีแพ็กหนังสือหรือข้อสอบในเครื่องสำหรับรวมไฟล์');
     const blobs = [];
-    let skipped = 0, fileBlocked = false;
     for (let i = 0; i < items.length; i++) {
+      checkAborted(op);
       const it = items[i];
       const res = await resolvePackBlob(it.kind, it.id, (p, m) => {
         if (onProgress) {
           const tot = Math.round(((i + p / 100) / items.length) * 90);
           onProgress(tot, `[${i + 1}/${items.length}] ${it.title}: ${m}`);
         }
-      });
+      }, op);
       blobs.push(res.blob);
-      skipped += res.skippedMedia || 0;
-      if (res.fileProtoBlocked) fileBlocked = true;
     }
+    checkAborted(op);
     if (onProgress) onProgress(95, `กำลังรวมทั้งหมด ${blobs.length} ชุดเป็นไฟล์เดียว...`);
     const bundleBlob = buildBundleBlob(blobs);
     const today = typeof ymd === 'function' ? ymd() : new Date().toISOString().slice(0, 10);
@@ -1307,9 +1496,7 @@ create policy "limu_packs_rw" on storage.objects
       filename: `limu-all-books-${today}.limupack`,
       title: `แพ็กรวมทั้งหมด (${blobs.length} ชุด)`,
       packCount: blobs.length,
-      bytes: bundleBlob.size,
-      skippedMedia: skipped,
-      fileProtoBlocked: fileBlocked
+      bytes: bundleBlob.size
     };
   }
 
@@ -1364,22 +1551,26 @@ create policy "limu_packs_rw" on storage.objects
 
   async function handlePackAction(mode, kind, id) {
     if (hubBusy) return;
+    const op = createOp();
     hubBusy = true;
     setProgress(4, 'กำลังเตรียมไฟล์หนังสือ...');
     await renderSettingsHub();
 
     try {
       const res = (kind === 'bundle' && id === 'all')
-        ? await buildAllBundleBlob((p, m) => setProgress(mode === 'cloud' ? Math.round(p * 0.45) : p, m))
-        : await resolvePackBlob(kind, id, (p, m) => setProgress(mode === 'cloud' ? Math.round(p * 0.45) : p, m));
+        ? await buildAllBundleBlob((p, m) => setProgress(mode === 'cloud' ? Math.round(p * 0.4) : p, m), op)
+        : await resolvePackBlob(kind, id, (p, m) => setProgress(mode === 'cloud' ? Math.round(p * 0.4) : p, m), op);
+
+      checkAborted(op);
 
       if (mode === 'cloud') {
         const meta = await cloudUploadBlob(
           res.blob,
           { filename: res.filename, title: res.title, packCount: res.packCount || 1 },
-          (p, m) => setProgress(45 + Math.round(p * 0.55), m)
+          (p, m) => setProgress(40 + Math.round(p * 0.6), m),
+          op
         );
-        hubBusy = false; setProgress(0, '');
+        hubBusy = false; activeOp = null; setProgress(0, '');
         await renderSettingsHub();
         if (typeof sfx === 'function') sfx('complete');
         openShareCodeSheet(meta);
@@ -1388,6 +1579,12 @@ create policy "limu_packs_rw" on storage.objects
 
       if (mode === 'share') {
         const sh = await shareOrDownload(res.blob, res.filename, res.title);
+        if (sh.needsGesture) {
+          hubBusy = false; activeOp = null; setProgress(0, '');
+          await renderSettingsHub();
+          openReadyShareSheet(res);
+          return;
+        }
         if (!sh.cancelled) {
           if (typeof sfx === 'function') sfx('complete');
           if (typeof toast === 'function') {
@@ -1400,22 +1597,22 @@ create policy "limu_packs_rw" on storage.objects
         downloadBlob(res.blob, res.filename);
         if (typeof sfx === 'function') sfx('complete');
         if (typeof toast === 'function') {
-          if (res.fileProtoBlocked && res.skippedMedia > 0) {
-            toast(`ส่งออก ${res.filename} แล้ว (${fmtBytes(res.bytes)} · เฉพาะเนื้อหา) — หากต้องการรวมเสียง MP3 ให้เปิดผ่าน http://127.0.0.1:8765`, { icon: 'info', ms: 6000 });
-          } else {
-            toast(`ส่งออก ${res.filename} สำเร็จ (${fmtBytes(res.bytes)})`, { icon: 'check', ms: 4000 });
-          }
+          toast(`ส่งออก ${res.filename} สำเร็จ (${fmtBytes(res.bytes)} · ครบทุกสื่อ)`, { icon: 'check', ms: 4000 });
         }
       }
     } catch (err) {
-      if (mode === 'cloud' && isBucketSetupError(err)) {
-        hubBusy = false; setProgress(0, '');
+      if (err && err.aborted) {
+        if (typeof toast === 'function') toast('ยกเลิกรายการแล้ว', { icon: 'info', ms: 2400 });
+      } else if (mode === 'cloud' && isBucketSetupError(err)) {
+        hubBusy = false; activeOp = null; setProgress(0, '');
         await renderSettingsHub();
         openSupaSetupSheet(err && err.message);
         return;
+      } else if (typeof toast === 'function') {
+        toast(err && err.message ? err.message : 'ดำเนินการไม่สำเร็จ', { icon: 'info', ms: 5500 });
       }
-      if (typeof toast === 'function') toast(err && err.message ? err.message : 'ดำเนินการไม่สำเร็จ', { icon: 'info', ms: 4600 });
     } finally {
+      activeOp = null;
       if (hubBusy) {
         hubBusy = false; setProgress(0, '');
         await renderSettingsHub();
@@ -1437,6 +1634,7 @@ create policy "limu_packs_rw" on storage.objects
       return;
     }
 
+    const op = createOp();
     hubBusy = true;
     setProgress(4, code ? `กำลังค้นหารหัส ${fmtCode(code)}...` : 'กำลังเชื่อมต่อลิงก์...');
     await renderSettingsHub();
@@ -1444,25 +1642,27 @@ create policy "limu_packs_rw" on storage.objects
     try {
       let imported;
       if (code) {
-        const res = await cloudDownloadAndImport(code, (p, m) => setProgress(p, m));
+        const res = await cloudDownloadAndImport(code, (p, m) => setProgress(p, m), op);
         imported = res.imported;
       } else {
-        const res = await directUrlDownloadAndImport(raw, (p, m) => setProgress(p, m));
+        const res = await directUrlDownloadAndImport(raw, (p, m) => setProgress(p, m), op);
         imported = res.imported;
       }
       clearPackCache(imported);
       const cnt = imported && imported.bundle ? (imported.count || 0) : 1;
-      hubBusy = false; setProgress(0, '');
+      hubBusy = false; activeOp = null; setProgress(0, '');
       await refreshAllModules();
       if (typeof sfx === 'function') sfx('complete');
       if (typeof toast === 'function') toast(`รับและติดตั้งหนังสือสำเร็จ ${cnt} ชุด พร้อมใช้งานออฟไลน์ทันที!`, { icon: 'check', ms: 4200 });
     } catch (err) {
-      hubBusy = false; setProgress(0, '');
+      hubBusy = false; activeOp = null; setProgress(0, '');
       await renderSettingsHub();
-      if (code && isBucketSetupError(err) && err.status !== 404) {
+      if (err && err.aborted) {
+        if (typeof toast === 'function') toast('ยกเลิกการดาวน์โหลดแล้ว', { icon: 'info', ms: 2400 });
+      } else if (code && isBucketSetupError(err) && err.status !== 404) {
         openSupaSetupSheet(err && err.message);
       } else if (typeof toast === 'function') {
-        toast(err && err.message ? err.message : 'รับไฟล์ไม่สำเร็จ', { icon: 'info', ms: 4600 });
+        toast(err && err.message ? err.message : 'รับไฟล์ไม่สำเร็จ', { icon: 'info', ms: 4800 });
       }
     }
   }
@@ -1568,7 +1768,10 @@ create policy "limu_packs_rw" on storage.objects
           <button type="button" class="btn sm" data-pk-pick="1"${hubBusy ? ' disabled' : ''}>${icH('up')} ${hubBusy ? 'กำลังดำเนินการ...' : (gated ? 'เลือกไฟล์ .json' : 'เลือกไฟล์')}</button>
         </div>
         ${hubBusy ? `<div class="pk-prog">
-          <div class="pk-prog-txt"><span>${escH(hubMsg)}</span><span>${hubPct}%</span></div>
+          <div class="pk-prog-top">
+            <div class="pk-prog-txt"><span>${escH(hubMsg)}</span><span>${hubPct}%</span></div>
+            ${activeOp ? `<button type="button" class="pk-cancel" data-pk-cancel="1">ยกเลิก</button>` : ''}
+          </div>
           <div class="pk-prog-bar"><span style="width:${hubPct}%"></span></div>
         </div>` : ''}
       </div>
@@ -1700,6 +1903,10 @@ create policy "limu_packs_rw" on storage.objects
     });
 
     card.addEventListener('click', async e => {
+      if (e.target.closest('[data-pk-cancel]')) {
+        if (activeOp) activeOp.abort();
+        return;
+      }
       if (e.target.closest('[data-pk-pick]')) {
         const inp = document.getElementById('sPackFile');
         if (inp) { inp.value = ''; inp.click(); }
@@ -1791,9 +1998,14 @@ create policy "limu_packs_rw" on storage.objects
           </div>
         </div>
         <div class="pk-fprog" id="pkFloatProg" hidden role="status" aria-live="polite">
-          <div class="pk-prog-txt"><span>กำลังดำเนินการ...</span><span>0%</span></div>
+          <div class="pk-prog-top">
+            <div class="pk-prog-txt"><span>กำลังดำเนินการ...</span><span>0%</span></div>
+            <button type="button" class="pk-cancel" id="pkFloatCancel">ยกเลิก</button>
+          </div>
           <div class="pk-prog-bar"><span style="width:0%"></span></div>
         </div>`);
+      const fc = document.getElementById('pkFloatCancel');
+      if (fc) fc.onclick = () => { if (activeOp) activeOp.abort(); };
     }
 
     const veil = document.getElementById('pkGlobalDrop');
