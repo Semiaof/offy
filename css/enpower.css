@@ -454,3 +454,11 @@ html.ep-railed::-webkit-scrollbar, html.ep-railed body::-webkit-scrollbar { disp
 #epBook .ep-lessonrow .ep-zh { color: color-mix(in srgb, #c24e22 70%, var(--ink)); }
 
 .ep[data-lang="en"] .ep-exp-th { display: none; }
+
+/* touch screens: a blurred see-through toolbar over a very tall page makes iOS paint white tiles while scrolling */
+@media (hover: none) { .ep-bar { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--paper); } }
+
+/* lessons far from the screen are skipped by the browser; --cv-h is the height measured with everything shown (js/enpower.js fitCV) */
+.ep-cv { content-visibility: auto; contain-intrinsic-block-size: auto var(--cv-h, 1000px); }
+.ep-far { box-sizing: border-box; height: var(--cv-full, auto); overflow: hidden; }
+.ep-far > * { display: none; }

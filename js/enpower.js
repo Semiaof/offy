@@ -685,21 +685,41 @@
      When there are more numbers than the screen holds, the column scrolls and keeps the current one in view. */
   let rail = null, railRaf = 0, railFor = null, railOn = null, railHeld = false;
   const bookOpen = () => /^#\/book\/enpower(\/|$)/.test(location.hash) && !!root();
-  function dropRail() { if (rail) rail.remove(); rail = null; railFor = null; railOn = null; railHeld = false; document.documentElement.classList.remove('ep-railed'); }
+  function dropRail() { if (rail) rail.remove(); rail = null; topsC = null; cvMap = null; clearTimeout(cvTimer); railFor = null; railOn = null; railHeld = false; document.documentElement.classList.remove('ep-railed'); }
   const under = () => parseFloat(getComputedStyle(root()).getPropertyValue('--ep-top')) || 70;
   const topOf = el => Math.max(0, el.getBoundingClientRect().top + scrollY - under());
   function goTo(id) {
     let el = document.getElementById(id); if (!el) return;
-    el = el.querySelector('.ep-sheet') || el;   // a part made of pages: land on its first page
-    scrollTo({ top: topOf(el), behavior: 'instant' });
+    const t = el.querySelector('.ep-sheet') || el;   // a part made of pages: land on its first page
+    let y = t.getBoundingClientRect().top + scrollY;
+    const m = cvMap && cvMap.anchors[id];
+    if (m && !t.getClientRects().length) { const a = document.getElementById(m[0]); if (a) y = a.getBoundingClientRect().top + scrollY + m[1]; }
+    scrollTo({ top: Math.max(0, y - under()), behavior: 'instant' });
     paint();
   }
   /** the lesson being read, 'a' for the appendix, null above the first lesson */
   function current() {
     const line = scrollY + under() + 40;
     let cur = null;
-    $$('[data-lesson], #ep-app', root()).forEach(el => { if (el.getBoundingClientRect().top + scrollY <= line) cur = el.dataset.lesson ? +el.dataset.lesson : 'a'; });
+    for (const [y, v] of tops().secs) { if (y > line) break; cur = v; }
     return cur;
+  }
+  /* section and page positions are measured once per page height, not on every scroll frame (that made touch scrolling stall) */
+  let topsC = null;
+  function tops() {
+    if (cvMap) {
+      const at = {};
+      const secs = cvMap.arts.map(a => { const y = a.getBoundingClientRect().top + scrollY; at[a.id] = y; return [y, a.dataset.lesson ? +a.dataset.lesson : 'a']; });
+      return { secs, pages: cvMap.pages.map(q => q && at[q[0]] + q[1]) };
+    }
+    const H = document.documentElement.scrollHeight, n = rail ? rail.children.length : 0;
+    if (topsC && topsC.h === H && topsC.n === n && topsC.w === innerWidth) return topsC;
+    const secs = $$('[data-lesson], #ep-app', root()).map(el => [el.getBoundingClientRect().top + scrollY, el.dataset.lesson ? +el.dataset.lesson : 'a']);
+    const pages = rail ? [...rail.children].map(b => {
+      const sec = document.getElementById(b.dataset.in); if (!sec) return null;
+      return (sec.dataset.lesson || 'paged' in sec.dataset) ? pageTop(+b.dataset.epPage, sec) : topOf(sec);
+    }) : [];
+    return (topsC = { h: H, n, w: innerWidth, secs, pages });
   }
   /** where page n of a lesson begins: right after the footer of page n − 1 (a footer inside a still-hidden story counts from the story's end) */
   function pageTop(n, sec) {
@@ -709,6 +729,64 @@
     if (el && !el.getClientRects().length) el = el.closest('.ep-story');
     return el ? Math.max(0, el.getBoundingClientRect().bottom + scrollY - under()) : topOf(sec);
   }
+  /* ---------- keeping the page light ----------
+     All 14 lessons live on one page (≈43,000 elements, ≈6.6 MB of pictures). A lesson far from the screen is skipped by the browser
+     (content-visibility), sized to what it measured when everything was shown, so page positions and the rail stay exact. */
+  let cvMap = null, cvTimer = 0;
+  const CVSUP = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('content-visibility', 'auto') && !/[?&]nocv\b/.test(location.search);   // else: the same job done by hand (.ep-far)
+  function fitCV() {
+    cvTimer = 0;
+    if (!bookOpen() || !rail) return;
+    if (railHeld) { cvTimer = setTimeout(fitCV, 400); return; }
+    const arts = $$('.ep-lesson, #ep-app', root());
+    // what the reader is looking at must stay put even if the measuring finds the skipped lessons a little taller (a font arriving late)
+    let keep = null;   // the lesson the reader is in: if the lessons above it turn out taller, move along with it
+    for (const a of arts) { if (a.getBoundingClientRect().top <= under() + 24) keep = a; else break; }
+    const keepTop = keep ? keep.getBoundingClientRect().top : 0;
+    arts.forEach(a => a.classList.remove('ep-cv', 'ep-far'));
+    const top = new Map(), anchors = {};
+    arts.forEach(a => {
+      const r = a.getBoundingClientRect(), cs = getComputedStyle(a), y0 = r.top + scrollY, f = k => parseFloat(cs[k]) || 0;
+      top.set(a, y0);
+      a.style.setProperty('--cv-full', Math.round(r.height) + 'px');
+      a.style.setProperty('--cv-h', Math.max(0, Math.round(r.height - f('paddingTop') - f('paddingBottom') - f('borderTopWidth') - f('borderBottomWidth'))) + 'px');
+      [a, ...$$('[id]', a)].forEach(el => { const t = el.querySelector('.ep-sheet') || el; anchors[el.id] = [a.id, t.getBoundingClientRect().top + scrollY - y0]; });
+    });
+    const pages = [...rail.children].map(b => {
+      const sec = document.getElementById(b.dataset.in), a = sec && sec.closest('.ep-lesson, #ep-app'); if (!a) return null;
+      const y = (sec.dataset.lesson || 'paged' in sec.dataset) ? pageTop(+b.dataset.epPage, sec) : topOf(sec);
+      return [a.id, y - top.get(a)];
+    });
+    cvMap = { arts, anchors, pages };
+    if (keep && keep.isConnected) { const d = keep.getBoundingClientRect().top - keepTop; if (Math.abs(d) > 1) scrollTo({ top: scrollY + d, behavior: 'instant' }); }
+    if (CVSUP) arts.forEach(a => a.classList.add('ep-cv')); else updateFar();
+    topsC = null;
+  }
+  const refitCV = () => { clearTimeout(cvTimer); cvTimer = setTimeout(fitCV, 450); };
+  /** wait for the pictures to have a size, then measure */
+  function fitCVSoon() {
+    const wait = $$('img', root()).filter(i => !i.complete).map(i => new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }));
+    if (document.fonts && document.fonts.ready) wait.push(document.fonts.ready);
+    Promise.race([Promise.all(wait), new Promise(r => setTimeout(r, 2500))]).then(() => { if (bookOpen()) { refitCV(); setTimeout(() => { if (cvMap) refitCV(); }, 1800); setTimeout(() => { if (cvMap) refitCV(); }, 4500); } });   // things settle a moment after the first measuring: measure again twice
+  }
+  /** browsers without content-visibility: lessons well away from the screen are emptied by hand, keeping their measured height */
+  function updateFar() {
+    if (!cvMap || CVSUP) return;
+    const vh = innerHeight, y0 = scrollY;
+    cvMap.arts.forEach(a => {
+      const r = a.getBoundingClientRect(), top = r.top + scrollY, bot = top + r.height;
+      const dist = top > y0 + vh ? top - (y0 + vh) : bot < y0 ? y0 - bot : 0;
+      const far = a.classList.contains('ep-far');
+      if (far && dist < vh) a.classList.remove('ep-far');
+      else if (!far && dist > 2.5 * vh && !railHeld) a.classList.add('ep-far');
+    });
+  }
+  let cvW = innerWidth;
+  addEventListener('resize', () => { if (innerWidth !== cvW) { cvW = innerWidth; refitCV(); } });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (bookOpen()) refitCV(); });
+  // the web font arrives in pieces, and each piece changes line widths: measure again once they have landed (measuring with everything shown is what asks for them)
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { if (cvMap && bookOpen()) refitCV(); });
+  document.addEventListener('click', e => { if (cvMap && e.target.closest && e.target.closest('.ep-bar button, [data-ep-check], [data-ep-redo], [data-ep-reveal]')) refitCV(); });
   function fillRail(book) {
     const list = [];
     lessonNos(book).forEach(n => { const sec = document.getElementById(`ep-l${n}`); if (sec) $$('.ep-folio[data-page]', sec).forEach(f => list.push([f.dataset.page, sec.id])); });
@@ -722,19 +800,6 @@
       ? l.review.map((b, i) => opt(`L${cur}-ep-r${i}`, `${b.zh.split('、')[0]}、${b.zh.split('、').slice(1).join('、').slice(0, 8)}`)).join('')
       : opt(`L${cur}-ep-warm`, '热身') + l.texts.map(t => opt(`L${cur}-ep-t${t.n}`, t.zh)).join('') + opt(`L${cur}-ep-ex`, '练习')}</optgroup>`;
     sel.innerHTML = `<option value="">${l ? `第${CN[cur]}课` : cur === 'a' ? '附录' : 'หัวข้อ…'}</option>${here}<optgroup label="ทั้งเล่ม">${opt('ep-front', '封面')}${opt('ep-preface', '前言')}${opt('ep-toc', '目录')}${lessonNos(book).map(n => opt(`ep-l${n}`, `第${CN[n]}课 ${book.lessons[n].titleZh}`)).join('')}${opt('ep-a1', '附录1 生词总表')}${opt('ep-a2', '附录2 听力')}${opt('ep-a3', '附录3 热身答案')}${opt('ep-a4', '附录4 练习答案')}${opt('ep-cov', '封底')}</optgroup>`;
-    jumpProgress(sel);
-  }
-  /* each lesson in the jump list shows how many answers are filled in, e.g. “第九课 … · 12/30” */
-  function jumpProgress(sel) {
-    if (!sel || !root()) return;
-    $$('option[value^="ep-l"]', sel).forEach(o => {
-      const n = o.value.slice(4), sec = document.getElementById(o.value);
-      if (!sec || !/^\d+$/.test(n)) return;
-      if (o.dataset.base === undefined) o.dataset.base = o.textContent;
-      const all = $$('[data-ans]', sec);
-      const done = all.filter(el => el.matches('.ep-choice') ? el.querySelector('button[aria-pressed="true"]') : el.value.trim()).length;
-      o.textContent = done ? `${o.dataset.base} · ${done}/${all.length}` : o.dataset.base;
-    });
   }
   function header(book, cur) {
     const l = typeof cur === 'number' && book.lessons[cur];
@@ -747,19 +812,22 @@
     const book = data(), cur = current();
     if (!book || !rail) return;
     if (!rail.children.length) fillRail(book);
+    updateFar();
     if (railFor !== String(cur)) {
       railFor = String(cur);
       fillJump(book, cur); header(book, cur);
     }
     // the column starts under the toolbar; over the cover the toolbar is still far down
     const bar = root().querySelector('.ep-bar').getBoundingClientRect();
-    rail.style.top = Math.max(8, Math.min(Math.round(bar.bottom), Math.round(under()) + 70) + 4) + 'px';
+    // frozen while a finger is on the rail: the toolbar moves as the page jumps, and a moving rail slid out from under the finger
+    if (!railHeld) rail.style.top = Math.max(8, Math.min(Math.round(bar.bottom), Math.round(under()) + 70) + 4) + 'px';
     const bs = [...rail.children];
     let on = null;
-    for (const b of bs) {
-      const sec = document.getElementById(b.dataset.in); if (!sec) continue;
-      if ((sec.dataset.lesson || 'paged' in sec.dataset ? pageTop(+b.dataset.epPage, sec) : topOf(sec)) > scrollY + 24) break;
-      on = b;
+    const T = tops().pages;
+    for (let k = 0; k < bs.length; k++) {
+      if (T[k] == null) continue;
+      if (T[k] > scrollY + 24) break;
+      on = bs[k];
     }
     if (!on && !railHeld) { rail.scrollTop = 0; railOn = null; }   // over the cover and front matter: back to page 1
     if (on && on !== railOn && !railHeld) {
@@ -777,8 +845,9 @@
     }
   }
   function goPage(b) {
-    const sec = document.getElementById(b.dataset.in); if (!sec) return;
-    scrollTo({ top: sec.dataset.lesson || 'paged' in sec.dataset ? pageTop(+b.dataset.epPage, sec) : topOf(sec), behavior: 'instant' });
+    const y = tops().pages[[...rail.children].indexOf(b)];
+    if (y == null) return;
+    scrollTo({ top: y, behavior: 'instant' });
     paint();
   }
   function mountRail() {
@@ -797,7 +866,7 @@
       if (e.clientY > r.bottom - 36) rail.scrollTop += 14; else if (e.clientY < r.top + 36) rail.scrollTop -= 14;
       at(e);
     });
-    ['pointerup', 'pointercancel'].forEach(t => rail.addEventListener(t, () => { railHeld = false; }));
+    ['pointerup', 'pointercancel'].forEach(t => rail.addEventListener(t, () => { railHeld = false; paint(); }));
     rail.addEventListener('click', e => { if (e.detail) return; const b = e.target.closest('[data-ep-page]'); if (b) goPage(b); });   // keyboard
     paint();
   }
@@ -825,7 +894,9 @@
     fitBar();
     $$('[data-lesson]', root()).forEach(restore);
     dimUsed();
+    cvMap = null;
     mountRail();
+    fitCVSoon();
     // back from the Grammar Book or a re-render: the same spot; a link to a lesson: its start
     const y = back && back.lesson === want ? back.y : pos && pos.cur === want ? pos.y : null;
     back = null;
@@ -951,8 +1022,6 @@
       const pr = prog(lessonNo(e.target)); pr.w[e.target.dataset.w] = e.target.value; touch(pr);
     }
   });
-  // refresh the per-lesson counts just before the list opens
-  ['pointerdown', 'focusin'].forEach(t => bk.addEventListener(t, e => { if (onBook() && e.target.matches && e.target.matches('[data-ep-jump]')) jumpProgress(e.target); }));
   bk.addEventListener('change', e => {
     if (!onBook() || !e.target.matches('[data-ep-jump]')) return;
     const to = e.target.value; e.target.value = '';
