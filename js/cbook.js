@@ -17,7 +17,12 @@
     { key: 'hsk2',  lv: '2',  title: 'HSK 2',  sub: '15 บท',  zh: '新HSK教程 2',  en: 'New HSK Course 2',  color: '#c98212', lessons: 15, audio: 'ครบ 15 บท (ในเครื่อง)', src: null },
     { key: 'hsk3',  lv: '3',  title: 'HSK 3',  sub: '18 บท',  zh: '新HSK教程 3',  en: 'New HSK Course 3',  color: '#e6511e', lessons: 18, audio: 'ครบ 18 บท · 144 ไฟล์',  src: 'data/course/hsk3.js?v=2.0.0' },
     { key: 'hsk4a', lv: '4a', title: 'HSK 4上', sub: '10 บท',  zh: '新HSK教程 4上', en: 'New HSK Course 4A', color: '#1f5fa8', lessons: 10, audio: 'ครบ บท 1–10 · 80 ไฟล์', src: null },
-    { key: 'hsk4b', lv: '4b', title: 'HSK 4下', sub: '10 บท',  zh: '新HSK教程 4下', en: 'New HSK Course 4B', color: '#23804e', lessons: 10, audio: 'ครบ บท 11–20 · 80 ไฟล์', src: null }
+    { key: 'hsk4b', lv: '4b', title: 'HSK 4下', sub: '10 บท',  zh: '新HSK教程 4下', en: 'New HSK Course 4B', color: '#23804e', lessons: 10, audio: 'ครบ บท 11–20 · 80 ไฟล์', src: null },
+    // ext: shares the course pack system but has its own book (VOL. 19, js/hzread.js), so it gets no tab here
+    { key: 'hzread1', lv: 'hz1', ext: true, title: 'VOL. 19', sub: '10 บท', zh: '汉字与阅读（上）', en: 'Chinese Characters & Reading 1', color: '#9b6428', lessons: 10, audio: 'ไม่มีไฟล์เสียง', src: 'data/course/hzread1.js?v=2.1.2', href: '#/book/hzread',
+      meta: { titleTh: 'หนังสือเรียน 汉字与阅读 (上)', level: 'HSK 3–4', badge: '汉字与阅读', tags: ['汉字与阅读', 'บท 1'] } },
+    { key: 'enpower1', lv: 'ep1', ext: true, title: 'VOL. 20', sub: '14 บท', zh: '能源电力专业汉语（基础篇）', en: 'Chinese for Energy & Power (Foundation)', color: '#1567b0', lessons: 14, audio: 'ไม่มีไฟล์เสียง', src: 'data/course/enpower1.js?v=2.9.3', href: '#/book/enpower',
+      meta: { titleTh: 'หนังสือเรียน 能源电力专业汉语 (พลังงานและไฟฟ้า)', level: 'HSK 3+', badge: '能源电力', tags: ['能源电力', 'บท 1'] } }
   ];
 
   const byLv = lv => BOOKS_CATALOG.find(b => b.lv === String(lv || '').toLowerCase()) || BOOKS_CATALOG[2];
@@ -110,7 +115,7 @@
     const { name, args } = Router.parse(location.hash);
     if (name !== 'book' || args[0] !== ID) return;
     curLv = args[1] ? String(args[1]).toLowerCase() : '3';
-    if (!BOOKS_CATALOG.some(b => b.lv === curLv)) curLv = '3';
+    if (!BOOKS_CATALOG.some(b => !b.ext && b.lv === curLv)) curLv = '3';
     curLesson = args[2] ? +args[2] : null;
   }
 
@@ -148,6 +153,15 @@
     refresh: () => refreshImportedCourse(true)
   };
   refreshImportedCourse(false);
+
+  /* shared with the other textbook readers (js/hzread.js): tappable words, the 5-language sheet, reader preferences */
+  window.OFFY_COURSE_KIT = {
+    matcher: (book, lesson) => buildLessonMatcher(book, lesson),
+    openWordSheet: (zh, appId, book) => openWordSheet(zh, appId, book),
+    getWord: id => getWord(id),
+    prefs: () => cStore(),
+    progOf: key => progOf(key)
+  };
 
   /* ---------- Single Active HTML5 Audio Engine (Full Track + Exact Sentence/Word Clips!) ---------- */
   const aud = new Audio();
@@ -333,11 +347,25 @@
       return null;
     };
 
+    // book.splits: phrases where longest-match picks the wrong words, e.g. 让人生病 → 让 / 人 / 生病
+    const splits = Object.entries(book.splits || {});
+    const span = (zh, hit) => {
+      const cls = hit.kind === 'nw' ? 'cb-tok is-nw' : 'cb-tok';
+      const appAttr = hit.app ? ` data-cbapp="${esc(hit.app)}"` : '';
+      return `<span class="${cls}" data-cbw="${esc(zh)}"${appAttr} role="button" tabindex="0">${esc(zh)}</span>`;
+    };
+
     const tokenize = text => {
       const chars = Array.from(String(text || ''));
       let out = '', i = 0;
       while (i < chars.length) {
         const ch = chars[i];
+        const sp = splits.find(([k]) => k[0] === ch && chars.slice(i, i + k.length).join('') === k);
+        if (sp) {
+          sp[1].forEach(part => { const m = lookup(part); out += m ? span(part, m) : esc(part); });
+          i += sp[0].length;
+          continue;
+        }
         if (!/[\u4e00-\u9fff]/.test(ch)) { out += esc(ch); i++; continue; }
         let hit = null, hitLen = 1;
         for (let len = Math.min(5, chars.length - i); len >= 1; len--) {
@@ -346,9 +374,7 @@
           if (m) { hit = m; hitLen = len; break; }
         }
         if (hit) {
-          const cls = hit.kind === 'nw' ? 'cb-tok is-nw' : 'cb-tok';
-          const appAttr = hit.app ? ` data-cbapp="${esc(hit.app)}"` : '';
-          out += `<span class="${cls}" data-cbw="${esc(hit.zh)}"${appAttr} role="button" tabindex="0">${esc(hit.zh)}</span>`;
+          out += span(hit.zh, hit);
           i += hitLen;
         } else {
           out += esc(ch);
@@ -400,7 +426,7 @@
         <div class="cb-exsheet-head">
           <div>
             <div class="cb-exsheet-zh hz" lang="zh-Hans">${esc(ex.zh)}</div>
-            <div class="cb-exsheet-py">${esc(ex.py)} <span class="cb-nw-pos">${esc(ex.pos)}</span> <span class="cb-nw-pos">HSK ${ex.lvl} · ${esc(ex.tag || 'เสริม')}</span></div>
+            <div class="cb-exsheet-py">${esc(ex.py)} <span class="cb-nw-pos">${esc(ex.pos)}</span> <span class="cb-nw-pos">${ex.lvl ? `HSK ${ex.lvl >= 7 ? '7–9' : ex.lvl} · ` : ''}${esc(ex.tag || 'เสริม')}</span></div>
           </div>
           ${clip ? `<button type="button" class="ibtn" data-cb-sheet-clip="1" aria-label="ฟังเสียงจริง">${ic('vol')}</button>` : ''}
         </div>
@@ -466,7 +492,7 @@
 
   /* ---------- Render: Overview Shelf & TOC ---------- */
   function renderOverview(cat, book) {
-    const tabs = BOOKS_CATALOG.map(b => `
+    const tabs = BOOKS_CATALOG.filter(b => !b.ext).map(b => `
       <button type="button" class="cb-lvtab${b.lv === cat.lv ? ' on' : ''}" style="--lc:${b.color}" data-cblv="${b.lv}">
         <b>${esc(b.title)}</b><small>${esc(b.sub)}</small>
       </button>`).join('');

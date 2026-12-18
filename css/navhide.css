@@ -1,0 +1,59 @@
+/* ============================================================
+   Collapsible navigation
+   landscape (rail): the rail slides off its own edge, a small tab stays on that edge
+   portrait (floating bar): the bar slides down, a pill stays at the bottom; it also tucks away while you read downward
+   ============================================================ */
+.nav-tab { position: fixed; z-index: 51; border: 0; padding: 0; background: transparent; cursor: pointer; color: var(--muted);
+  -webkit-tap-highlight-color: transparent; touch-action: none; -webkit-user-select: none; user-select: none;
+  display: grid; place-items: center; }
+.nav-tab .nt-chev { display: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform .4s var(--ease); }
+.nav-tab .nt-bar { display: block; width: 38px; height: 5px; border-radius: 3px; background: var(--line-2); transition: background .2s, width .3s var(--spring); }
+.nav-tab:active .nt-bar { background: var(--accent); width: 46px; }
+
+/* portrait: pill that sits on top of the bar, or at the very bottom when the bar is away */
+.nav-tab { left: 50%; transform: translateX(-50%); width: 96px; height: 26px;
+  bottom: calc(max(10px, env(safe-area-inset-bottom)) + 62px); transition: bottom .4s var(--ease), opacity .3s; }
+body.nav-off .nav-tab, body.nav-scroll .nav-tab { bottom: max(2px, env(safe-area-inset-bottom)); }
+body.nav-off .nav-tab .nt-bar, body.nav-scroll .nav-tab .nt-bar { background: var(--muted); opacity: .55; }
+body.nav-off .nav, body.nav-scroll .nav { transform: translateX(-50%) translateY(145%); opacity: 0; pointer-events: none; }
+.nav { touch-action: none; }
+body.immersive .nav-tab, body.kbd-open .nav-tab { opacity: 0; pointer-events: none; }
+
+/* landscape: a tab hanging on the edge of the rail */
+@media (min-width: 900px), (min-width: 640px) and (max-height: 520px) {
+  .nav { touch-action: pan-y; }
+  body.nav-off { --rail: 0px; }
+  .nav-tab { left: var(--rail); right: auto; bottom: auto; top: 50%; transform: translateY(-50%); width: 20px; height: 76px;
+    background: var(--surface); border: 1px solid var(--line); border-left: 0; border-radius: 0 14px 14px 0; box-shadow: 2px 0 10px color-mix(in srgb, var(--ink) 8%, transparent);
+    transition: left .4s var(--ease), right .4s var(--ease), color .2s, background .2s; }
+  .nav-tab .nt-chev { display: block; }
+  .nav-tab .nt-bar { display: none; }
+  .nav-tab:active { background: var(--accent-soft); color: var(--accent-ink); }
+  body.nav-off .nav-tab { bottom: auto; }
+  body.nav-off .nav-tab .nt-chev { transform: scaleX(-1); }
+  body.nav-off .nav { transform: translateX(-110%); opacity: 1; pointer-events: none; }
+  body.nav-scroll .nav { transform: none; opacity: 1; pointer-events: auto; }
+  body.nav-scroll .nav-tab { bottom: auto; }
+
+  /* rail on the right-hand side */
+  body.rail-right .nav { left: auto; right: 0; border-right: 0; border-left: 1px solid var(--line); padding-left: 8px; padding-right: max(8px, env(safe-area-inset-right)); }
+  body.rail-right .main { margin-left: 0; margin-right: var(--rail); transition: margin-right .4s var(--ease); }
+  body.rail-right .nav-tab { left: auto; right: var(--rail); border: 1px solid var(--line); border-right: 0; border-radius: 14px 0 0 14px; box-shadow: -2px 0 10px color-mix(in srgb, var(--ink) 8%, transparent); }
+  body.rail-right .nav-tab .nt-chev { transform: scaleX(-1); }
+  body.rail-right.nav-off .nav-tab .nt-chev { transform: none; }
+  body.rail-right.nav-off .nav { transform: translateX(110%); }
+  body.rail-right.immersive .nav { transform: translateX(110%); }
+  body.rail-right .hp-dock.left { left: 18px; }
+  body.rail-right .ink-bar { left: calc(50% - var(--rail) / 2); }
+}
+@media (prefers-reduced-motion: reduce) { .nav-tab, .nav-tab .nt-chev { transition: none; } }
+@media print { .nav-tab { display: none !important; } }
+
+/* auto-hidden on reading pages (landscape) · icon of the current page on the tab while the rail is away */
+@media (min-width: 900px), (min-width: 640px) and (max-height: 520px) {
+  body.nav-auto { --rail: 0px; }
+  body.nav-auto .nav { transform: translateX(-110%); opacity: 1; pointer-events: none; }
+  body.rail-right.nav-auto .nav { transform: translateX(110%); }
+  body.nav-auto .nav-tab .nt-chev { transform: scaleX(-1); }
+  body.rail-right.nav-auto .nav-tab .nt-chev { transform: none; }
+}

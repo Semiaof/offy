@@ -245,6 +245,9 @@ const Cloud = {
         Object.entries(lb[col] || {}).forEach(([k, v]) => { if (v) la[col][k] = true; });
       });
       if ((+lb.t || 0) >= (+la.t || 0) && lb.note) la.note = lb.note;
+      if (lb.st && (!la.st || (+lb.t || 0) > (+la.t || 0))) la.st = clone(lb.st);   // 汉字与阅读: exercise answers, newer side wins
+      if (lb.w) la.w = (+lb.t || 0) >= (+la.t || 0) ? { ...(la.w || {}), ...lb.w } : { ...lb.w, ...(la.w || {}) };   // 汉字与阅读: written words
+      Object.entries(lb.best || {}).forEach(([k, v]) => { la.best = la.best || {}; if (!la.best[k] || v < la.best[k]) la.best[k] = v; });   // fastest reading time
       la.t = Math.max(+la.t || 0, +lb.t || 0);
     });
     if (Object.keys(pm).length) out.course.prog = pm;

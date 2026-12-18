@@ -16,7 +16,7 @@
   filters.insertAdjacentHTML('afterbegin', `<div class="lv-dd" id="qLvWrap"><button class="chip lv-btn" id="qLv" aria-haspopup="listbox" aria-expanded="false"></button></div>
     <button class="chip f-chip" id="qFive">${ic('globe')}<span>${T('5 ภาษา')}</span> <small id="qFiveN"></small></button>`);
   qBar.insertAdjacentHTML('beforeend', `<div class="lv-menu" id="qLvMenu" role="listbox" hidden></div>`);
-  [['qPos', 'cards'], ['qXf', 'ear'], ['qTopic', 'compass'], ['qStatus', 'target']].forEach(([id, icon]) => {
+  [['qPos', 'cards'], ['qXf', 'ear'], ['qTopic', 'compass'], ['qBook', 'books'], ['qStatus', 'target']].forEach(([id, icon]) => {
     const s = $('#' + id); if (!s) return;
     const l = document.createElement('label'); l.className = 'fsel'; l.innerHTML = ic(icon);
     s.before(l); l.appendChild(s);
@@ -59,7 +59,7 @@
     $('#qLv').classList.toggle('is-set', isSet(k)); $('#qLvMini').title = LN(k);
     $('#qLvMini').innerHTML = pill(k);
     $('#qFive').classList.toggle('on', !!Dict.st._five); $('#qFiveN').textContent = FIVE.count;
-    const nf = [Dict.st._five, Dict.st.pos, Dict.st.xf, Dict.st.topic, Dict.st.status].filter(Boolean).length;
+    const nf = [Dict.st._five, Dict.st.pos, Dict.st.xf, Dict.st.topic, Dict.st.book, Dict.st.status].filter(Boolean).length;
     $('#qFN').textContent = nf || '';
   }
   function menuHTML() {
@@ -295,10 +295,11 @@
   const xWords = () => {
     if (XW) return XW;
     const have = new Set(WORDS.concat(F5REF.list).map(w => w.zh));
-    XW = (window.LIB_NONHSK || []).filter(([zh]) => !have.has(zh)).map(([zh, py, pos, th, en]) =>
+    XW = (window.LIB_NONHSK || []).concat(window.LIB_BOOKWORDS || []).filter(([zh]) => !have.has(zh) && have.add(zh)).map(([zh, py, pos, th, en]) =>
       indexWord({ id: `X:${zh}:${py}`, lvl: XL, zh, py, pos, th, en, ex_zh: '', ex_py: '', ex_th: '', ex_en: '', _x: (th + ' ' + en).toLowerCase(), _xf: (th + ' ' + en).toLowerCase(), _nonhsk: true })).sort((a, b) => a._py.localeCompare(b._py));
     return XW;
   };
+  F5REF.bookReset = () => { XW = null; cache = null; };
   F5REF.with = function (fn) {
     if (this.busy) return fn();
     const W0 = WORDS, B0 = BY_LVL, I0 = BY_ID, o = ordOf(), xw = F5REF.list.length ? xWords() : [];

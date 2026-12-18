@@ -783,7 +783,8 @@ window.LimuPack = (function () {
           lv: cat.lv.replace(/[ab]$/i, ''),
           badge: 'หนังสือเรียน HSK 3.0',
           summary: `${cat.en} · ${cat.sub} · ${cat.audio}`,
-          tags: [cat.title, cat.sub, 'เสียงแท้']
+          tags: [cat.title, cat.sub, 'เสียงแท้'],
+          ...(cat.meta || {})
         };
         return buildLocalBlob(meta, data, onProgress, op);
       }
@@ -1436,7 +1437,7 @@ create policy "limu_packs_rw" on storage.objects
         items.push({
           kind: 'course', id: c.key, title: `${c.zh} · ${c.title}`,
           sub: `${c.sub} · ${c.audio}`, source: st ? 'idb' : 'local',
-          bytes: st ? st.totalBytes : 0, href: `#/book/course/${c.lv}`
+          bytes: st ? st.totalBytes : 0, href: c.href || `#/book/course/${c.lv}`
         });
       }
     });
@@ -1444,7 +1445,7 @@ create policy "limu_packs_rw" on storage.objects
       items.push({
         kind: 'course', id: p.id, title: p.titleZh || p.id,
         sub: p.titleTh || p.summary || 'หนังสือเรียน HSK นำเข้าออฟไลน์',
-        source: 'idb', bytes: p.totalBytes || 0, href: `#/book/course/${p.lv || '3'}`
+        source: 'idb', bytes: p.totalBytes || 0, href: ''   // not in this app's catalog: no page to open (it used to fall through to HSK 3)
       });
     });
 
@@ -1725,7 +1726,7 @@ create policy "limu_packs_rw" on storage.objects
           <button type="button" class="btn sm primary" data-pk-act="cloud:${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="อัปขึ้นคลังส่วนตัวแล้วรับรหัส 6 หลัก + QR Code">${pkSvg('qr')} ส่งด้วยรหัส/QR</button>
           ${nativeShare ? `<button type="button" class="btn sm" data-pk-act="share:${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="แชร์ไฟล์ผ่าน AirDrop / LINE">${pkSvg('share')} แชร์</button>` : ''}
           <button type="button" class="btn sm" data-pk-act="dl:${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="บันทึกเป็นไฟล์ .limupack">${icH('down')} ไฟล์</button>
-          <a class="btn sm" href="${escH(item.href)}">${icH('book')} เปิด</a>
+          ${item.href ? `<a class="btn sm" href="${escH(item.href)}">${icH('book')} เปิด</a>` : `<span class="btn sm" aria-disabled="true" style="opacity:.6;pointer-events:none" title="แอปเวอร์ชันนี้ยังไม่รู้จักหนังสือเล่มนี้ — รีเฟรช/อัปเดตแอปก่อน">ต้องอัปเดตแอป</span>`}
           ${item.source === 'idb' ? `<button type="button" class="btn sm danger" data-pk-del="${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="ลบแพ็กออกจากเครื่องนี้">${icH('trash')}</button>` : ''}
         </div>
       </div>`;

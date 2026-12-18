@@ -65,7 +65,8 @@ const BookInk = (() => {
     const bid = (typeof Book !== 'undefined' && Book.id) ? Book.id : 'book';
     const bi = (typeof Book !== 'undefined' && typeof Book.i === 'number') ? Book.i : 0;
     const vol = ($('#bkVol') && $('#bkVol').textContent || '').trim().slice(0, 52);
-    return `${bid}|${bi}|${vol}`;
+    // VOL.20 is one page from cover to cover; its header only says which lesson is on screen
+    return bid === 'enpower' ? `${bid}|whole` : `${bid}|${bi}|${vol}`;
   }
 
   /* ---------- canvas sizing & rendering ---------- */
@@ -75,10 +76,27 @@ const BookInk = (() => {
     return (PEN_COLORS.find(c => c.id === cid) || PEN_COLORS[0]).hex;
   }
 
+  /* A canvas cannot be as tall as a very long page (the browser paints it blank), so there it
+     only covers a window around the screen and moves along; stroke coordinates stay page-based. */
+  const TALL = 16000;
+  let off = 0, winH = 0, scrollRaf = 0;
+  function followScroll() {
+    scrollRaf = 0;
+    if (!winH || !viewEl.classList.contains('active')) return;
+    const top = -readerEl.getBoundingClientRect().top, full = readerEl.scrollHeight;
+    if ((top < off && off > 0) || (top + innerHeight > off + winH && off + winH < full)) syncSize();
+  }
+
   function syncSize() {
     if (!readerEl || !cv || !ctx) return;
-    const w = readerEl.clientWidth, h = readerEl.scrollHeight || readerEl.clientHeight;
-    if (!w || !h) return;
+    const w = readerEl.clientWidth, full = readerEl.scrollHeight || readerEl.clientHeight;
+    if (!w || !full) return;
+    const tall = full > TALL;
+    const h = tall ? Math.min(full, innerHeight * 3) : full;
+    winH = tall ? h : 0;
+    off = tall ? Math.round(Math.max(0, Math.min(full - h, -readerEl.getBoundingClientRect().top - innerHeight))) : 0;
+    cv.style.top = tall ? off + 'px' : '';
+    cv.style.bottom = tall ? 'auto' : '';
     // Cap DPR slightly on ultra-tall pages to stay within mobile WebKit canvas memory limits
     const maxPx = 12000000;
     let dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -88,7 +106,7 @@ const BookInk = (() => {
       cv.width = pw; cv.height = ph;
       cv.style.width = w + 'px'; cv.style.height = h + 'px';
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, -off * dpr);
     redraw();
   }
 
@@ -432,6 +450,7 @@ const BookInk = (() => {
       themeMo = new MutationObserver(() => { if (viewEl.classList.contains('active')) redraw(); });
       themeMo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     }
+    window.addEventListener('scroll', () => { if (winH && !scrollRaf) scrollRaf = requestAnimationFrame(followScroll); }, { passive: true });
     window.addEventListener('hashchange', () => {
       if (!location.hash.startsWith('#/book')) closeBar();
       else setTimeout(checkPageChange, 60);

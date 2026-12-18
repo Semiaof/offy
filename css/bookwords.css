@@ -1,0 +1,19 @@
+/* words from the textbooks: row tag, "found in" on the word sheet, per-lesson summary (js/bookwords.js) */
+.bw-tag { display: inline-block; font-size: 11px; line-height: 1.6; padding: 0 7px; border: 1px solid var(--line-2); border-radius: 99px; color: inherit; opacity: .75; white-space: nowrap; }
+
+.bw-found { margin: 16px 0 4px; padding-top: 12px; border-top: 1px solid var(--line); }
+.bw-found h4 { margin: 0 0 6px; font-size: 14px; }
+.bw-found a { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-height: 40px; padding: 6px 0; color: inherit; text-decoration: none; border-bottom: 1px dashed var(--line); }
+.bw-found small { opacity: .7; }
+
+.bw-panel { max-width: 1120px; margin: 18px auto 8px; padding: 0 12px; }
+.bw-panel h3 { margin: 0 0 10px; font-size: 16px; }
+.bw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.bw-lesson { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); }
+.bw-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.bw-pos { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; font-size: 13px; }
+.bw-pos span { padding: 1px 9px; border: 1px solid var(--line-2); border-radius: 99px; }
+.bw-pos i { font-style: normal; font-weight: 700; }
+.bw-note { margin: 0 0 8px; font-size: 12.5px; opacity: .7; }
+.bw-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.bw-acts button { min-height: 40px; padding: 6px 14px; font: inherit; font-size: 14px; color: inherit; background: transparent; border: 1px solid var(--line-2); border-radius: 10px; cursor: pointer; }
