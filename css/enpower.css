@@ -472,3 +472,13 @@ html.ep-railed::-webkit-scrollbar, html.ep-railed body::-webkit-scrollbar { disp
 .ep-pgno.bad { border-color: #c0392b; animation: ep-shake .3s; }
 @keyframes ep-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
 @media (max-width: 520px) { .ep-pgno { width: 3.4em; padding: 3px 3px; } }
+
+/* front cover = the shelf card (.bk in app.css), blown up to one screen */
+.ep-card { position: relative; display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; padding: clamp(24px, 6vw, 64px) clamp(22px, 6vw, 64px) clamp(24px, 5vw, 56px) clamp(34px, 8vw, 84px); text-align: left; color: #fff; isolation: isolate; border-radius: 8px 22px 22px 8px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--c) 88%, #fff) 0%, var(--c) 45%, color-mix(in srgb, var(--c) 78%, #000) 100%); }
+.ep-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: clamp(14px, 3vw, 28px); background: linear-gradient(to right, rgba(0,0,0,.22), rgba(0,0,0,.05) 70%, rgba(255,255,255,.12)); }
+.ep-card .bk-vol { position: absolute; top: clamp(24px, 5vw, 56px); left: clamp(34px, 8vw, 84px); font: 600 clamp(12px, 2vw, 16px) var(--py); letter-spacing: .14em; opacity: .75; }
+.ep-card .bk-hz { font-size: clamp(56px, 15vw, 150px); line-height: 1.1; }
+.ep-card .ep-card-sub { font-size: clamp(22px, 5vw, 48px); line-height: 1.25; opacity: .92; }
+.ep-card .bk-th { font-size: clamp(15px, 2.6vw, 26px); font-weight: 600; line-height: 1.35; opacity: .92; margin-top: 10px; }
+.ep-card .bk-tag { font: 600 clamp(11px, 1.8vw, 15px) var(--py); letter-spacing: .1em; text-transform: uppercase; opacity: .65; margin-top: 12px; }

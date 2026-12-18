@@ -449,7 +449,13 @@
     flush();
     return `<div class="ep fs-${st.sz}${st.py ? ' show-py' : ''}${st.tr ? ' show-tr' : ''}${st.orig ? ' show-orig' : ''}" id="epBook" data-lang="${st.lang}">
       <div class="ep-cover" id="ep-front">
-        <div class="ep-plate">${art(book, 'front_cover', 'ปกหน้าของหนังสือ 能源电力专业汉语 基础篇')}</div>
+        <div class="ep-plate ep-card" style="--c:#2e6aa8" role="img" aria-label="ปกหน้า 能源电力专业汉语 基础篇 ภาษาจีนพลังงานและไฟฟ้า">
+          <span class="bk-vol">VOL. 20</span>
+          <span class="bk-hz hz">能源电力</span>
+          <span class="ep-card-sub hz">专业汉语（基础篇）</span>
+          <span class="bk-th">ภาษาจีนพลังงานและไฟฟ้า</span>
+          <span class="bk-tag">Energy &amp; Power · 14 บท</span>
+        </div>
       </div>
       <div class="ep-bar" role="toolbar" aria-label="เครื่องมือการอ่าน">
         <button type="button" class="ep-ctrl" data-ep-to="ep-toc">${ic('chev-l')} ${zh('目录')}</button>
