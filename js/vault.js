@@ -17,6 +17,7 @@ const Vault = (() => {
   let flag = false;
   try { flag = localStorage.getItem(KEY) === '1'; } catch (e) { }
   const on = LOCAL || flag;
+  if (!on) document.documentElement.classList.add('no-vault');   // css: links into vault books are hidden
   /* the shelf volumes whose content lives in the vault (VOL. 15, 17, 19 and 20 have their own packs) */
   const NEEDS = new Set(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '16', '18']);
   return {

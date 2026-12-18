@@ -28,7 +28,7 @@
   }
 
   const libShow = Library.show, bookShow = Book.show;
-  const canLoad = () => (typeof Gate === 'undefined' || Gate.open) && (typeof Vault === 'undefined' || Vault.on);   // unlocked, and the books pack is here
+  const canLoad = () => typeof Vault === 'undefined' || Vault.on;   // the books pack is on this device
   Library.show = function () { libShow.call(this); if (canLoad()) load(); }; // warm it up only when it can be read
   Book.show = function (id) { if (IDS[id] && canLoad()) load(); return bookShow.call(this, id); };
 

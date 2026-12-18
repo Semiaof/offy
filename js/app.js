@@ -464,12 +464,35 @@ const BOOK_META = {
   pos: { vol: 'VOL. 05 · Grammar', title: `汉语词类 ${T('ชนิดของคำ')}`, pages: () => [`<h3>${T('ชนิดของคำในภาษาจีน')}</h3><p class="muted">${T('ชนิดของคำในภาษาจีนมีทั้งหมด 13 ชนิด แตะเพื่อดูคำศัพท์ชนิดนั้นในคลังคำ')}</p>${BOOKS.pos}`], labels: ['1'], toc: null }
 };
 const Library = {
+  packs: null,   // 'kind:id' of the packs imported on this device (filled by LimuPack.list, then the shelf redraws)
+  /** is this book on this device? The shelf is open to everyone and shows only the books that are here:
+      the owner's machine has them all; elsewhere a book comes from its imported pack */
+  has(b) {
+    if (typeof Vault === 'undefined' || Vault.LOCAL) return true;
+    if (Vault.needs(b)) return Vault.on;
+    const p = this.packs || new Set(), any = kind => [...p].some(k => k.startsWith(kind + ':'));
+    if (b.vol === '15') return [...p].some(k => k.startsWith('course:') && k !== 'course:hzread1' && k !== 'course:enpower1');
+    if (b.vol === '17') return any('exam');
+    if (b.vol === '19') return p.has('course:hzread1');
+    if (b.vol === '20') return p.has('course:enpower1');
+    return true;
+  },
   show() {
     const shelf = $('#shelf'), lead = $('#v-library .lead');
-    if (typeof Gate !== 'undefined' && !Gate.open) {
-      if (lead) lead.hidden = true;
-      shelf.classList.add('is-empty');
-      shelf.innerHTML = `<div class="shelf-empty" role="status" aria-label="${esc(T('ชั้นหนังสือยังว่างเปล่า'))}">
+    // which packs are here (async): redraw once known or when it changes
+    if (typeof LimuPack !== 'undefined' && LimuPack.list) LimuPack.list().then(rows => {
+      const keys = new Set(rows.map(r => `${r.kind}:${r.id}`)), was = this.packs ? [...this.packs].sort().join() : null;
+      this.packs = keys;
+      if ([...keys].sort().join() !== was && $('#v-library').classList.contains('active')) this.show();
+    }).catch(() => { });
+    const list = SHELF.filter(b => this.has(b));
+    const ready = list.filter(b => b.id), soon = list.filter(b => !b.id);
+    const noVault = typeof Vault !== 'undefined' && !Vault.on;
+    const ask = noVault ? `<div class="shelf-pack" style="--i:0"><span class="sp-ic">${ic('books')}</span><div class="sp-t"><b>${T('หนังสือมาจากไฟล์แพ็ก')}</b><small>${T('ขอไฟล์ .limupack จากเจ้าของแอป แล้วนำเข้าในหน้าตั้งค่า หนังสือจะขึ้นบนชั้นนี้')}</small></div><button class="btn sm primary" data-vault-import>${ic('down')}${T('ไปนำเข้า')}</button></div>` : '';
+    if (lead) lead.hidden = !ready.length;
+    shelf.classList.toggle('is-empty', !ready.length);
+    if (!ready.length) {
+      shelf.innerHTML = ask + `<div class="shelf-empty" role="status" aria-label="${esc(T('ชั้นหนังสือยังว่างเปล่า'))}">
         <div class="shelf-case" aria-hidden="true">
           <div class="shelf-tier"><span class="shelf-ledge"></span></div>
           <div class="shelf-tier"><span class="shelf-ledge"></span></div>
@@ -477,16 +500,9 @@ const Library = {
         </div>
         <p class="shelf-empty-t">${esc(T('ยังไม่มีหนังสือบนชั้นนี้'))}</p>
       </div>`;
-      shelf.onclick = null;
+      shelf.onclick = e => { if (e.target.closest('[data-vault-import]')) Router.go('/settings'); };
       return;
     }
-    if (lead) lead.hidden = false;
-    shelf.classList.remove('is-empty');
-    // books whose content is in the book vault (js/vault.js) stay off the shelf until the owner's books pack is imported
-    const noVault = typeof Vault !== 'undefined' && !Vault.on;
-    const list = noVault ? SHELF.filter(b => !Vault.needs(b)) : SHELF;
-    const ready = list.filter(b => b.id), soon = list.filter(b => !b.id);
-    const ask = noVault ? `<div class="shelf-pack" style="--i:0"><span class="sp-ic">${ic('books')}</span><div class="sp-t"><b>${T('หนังสือทั้งชั้นมาจากไฟล์แพ็ก')}</b><small>${T('ขอไฟล์ offy-books.limupack จากเจ้าของแอป แล้วนำเข้าในหน้าตั้งค่า')}</small></div><button class="btn sm primary" data-vault-import>${ic('down')}${T('ไปนำเข้า')}</button></div>` : '';
     shelf.innerHTML = ask + ready.concat(soon).map((b, i) => b.id
       ? `<a class="bk" href="#/book/${b.id}" style="--c:${BOOK_COLOR[b.c]};--i:${i}" aria-label="${esc(b.th)}"><span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${b.tag}</span></a>`
       : `<button class="bk soon" data-soon style="--i:${i}" aria-label="${esc(b.th)} ${T('เร็ว ๆ นี้')}">${ic('lock', 'lk')}<span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${T('เร็ว ๆ นี้')}</span></button>`).join('');

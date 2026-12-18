@@ -988,7 +988,7 @@ body.immersive .toasts { bottom: auto; top: calc(70px + env(safe-area-inset-top)
 
 /* ---------- friends' gate (js/gate.js) ---------- */
 html.gated .nav [data-nav="hanzi"],                                           /* locked parts are not shown (library stays visible as an empty shelf) */
-html.gated .f-grp-book, html.gated #v-stats .lp.off,
+html.no-vault .f-grp-book, html.gated #v-stats .lp.off,
 html.gated .js-cloud-btn, html.gated .v5-tag, html.gated #sCloudCard, html.gated h3.st:has(+ #sCloudCard) { display: none !important; }
 .gate { text-align: center; padding: 6px 4px 2px; }
 .gate-seal { width: 64px; height: 64px; margin: 4px auto 12px; display: grid; place-items: center; border-radius: 20px;

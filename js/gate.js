@@ -3,7 +3,7 @@
    Library of Limu · the friends' gate
    Without the password the app shows: home, mini-games, practice, stats and the word bank for HSK 1–4,
    in Chinese / Thai / English only — and nothing locked is shown at all (no lock icons, no locked tiles).
-   The password opens everything (HSK 5–9, Vietnamese + Japanese, the bookshelf and the hanzi section)
+   The password opens everything (HSK 5–9, Vietnamese + Japanese and the hanzi section; books come from packs, js/vault.js)
    on this device for one hour after the password is entered (or until it is locked again in Settings).
    The way in is hidden: tap the mountain picture on the home page 7 times in a row.
    The password is a fixed word followed by today's day of the month as two digits (01–31);
@@ -19,7 +19,7 @@ const Gate = (() => {
   const HASH = '25i5hqfoqe9';
   const MAX_LV = 4;                                   // highest open level while locked
   const LANGS = ['th', 'en', 'zh'];                   // open languages while locked (order as FIVE.L5)
-  const LOCKED_VIEWS = new Set(['book', 'hanzi']);
+  const LOCKED_VIEWS = new Set(['hanzi']);           // the bookshelf is open to all: it shows only the books whose packs are on the device
   const TAPS = 7, TAP_GAP = 1500;                     // the secret: 7 taps on the home picture, each within 1.5 s of the last
 
   /** small, fast string hash (cyrb53) — enough to keep the word out of plain sight */
@@ -62,7 +62,6 @@ const Gate = (() => {
     },
     ask() {
       const items = [
-        ['books', L2('ชั้นหนังสือทั้งหมด', 'The whole bookshelf')],
         ['hanzi', L2('หมวดอักษร · สายวิวัฒนาการ · ดาวรากศัพท์', 'Hanzi · character families · radical sky')],
         ['vocab', L2('คำศัพท์ HSK 5, 6 และ 7–9', 'HSK 5, 6 and 7–9 vocabulary')],
         ['globe', L2('ภาษาเวียดนามและภาษาญี่ปุ่น', 'Vietnamese and Japanese')]
