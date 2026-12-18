@@ -462,3 +462,13 @@ html.ep-railed::-webkit-scrollbar, html.ep-railed body::-webkit-scrollbar { disp
 .ep-cv { content-visibility: auto; contain-intrinsic-block-size: auto var(--cv-h, 1000px); }
 .ep-far { box-sizing: border-box; height: var(--cv-full, auto); overflow: hidden; }
 .ep-far > * { display: none; }
+
+/* page box + topic list as one joined control: type a printed page number on the left */
+.ep-jumpgrp { display: inline-flex; flex: none; margin: 0; }
+.ep-pgno { width: 4em; padding: 3px 6px; font-size: 16px; text-align: center; background: var(--paper); border-radius: 8px 0 0 8px; border-right-width: 0; }
+.ep-pgno::placeholder { font-size: 13px; color: var(--muted, #888); }
+.ep-jumpgrp select.ep-ctrl { border-radius: 0 8px 8px 0; }
+.ep-pgno:focus { outline: 2px solid var(--blue); outline-offset: -2px; }
+.ep-pgno.bad { border-color: #c0392b; animation: ep-shake .3s; }
+@keyframes ep-shake { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@media (max-width: 520px) { .ep-pgno { width: 3.4em; padding: 3px 3px; } }

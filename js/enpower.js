@@ -453,7 +453,10 @@
       </div>
       <div class="ep-bar" role="toolbar" aria-label="เครื่องมือการอ่าน">
         <button type="button" class="ep-ctrl" data-ep-to="ep-toc">${ic('chev-l')} ${zh('目录')}</button>
-        <select class="ep-ctrl" data-ep-jump aria-label="ไปที่หัวข้อ"></select>
+        <form class="ep-jumpgrp" data-ep-pageform autocomplete="off">
+          <input class="ep-ctrl ep-pgno" data-ep-pageno type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="go" placeholder="หน้า" aria-label="พิมพ์เลขหน้าแล้วกดไป">
+          <select class="ep-ctrl" data-ep-jump aria-label="ไปที่หัวข้อ"></select>
+        </form>
         <button type="button" class="ep-ctrl${st.py ? ' on' : ''}" data-ep-toggle="py" aria-pressed="${!!st.py}">พินอิน</button>
         <button type="button" class="ep-ctrl${st.tr ? ' on' : ''}" data-ep-toggle="tr" aria-pressed="${!!st.tr}">คำแปล</button>
         <button type="button" class="ep-ctrl" data-ep-toggle="lang" title="ภาษาของคำแปล">${LANG_LABEL[st.lang]}</button>
@@ -1021,6 +1024,21 @@
     else if (e.target.matches('.ep-ta')) {
       const pr = prog(lessonNo(e.target)); pr.w[e.target.dataset.w] = e.target.value; touch(pr);
     }
+  });
+  // the page box: type a printed page number, Enter (or Go on the keyboard) opens that page
+  bk.addEventListener('input', e => { if (e.target.matches && e.target.matches('[data-ep-pageno]')) e.target.value = e.target.value.replace(/\D/g, '').slice(0, 3); });
+  bk.addEventListener('submit', e => {
+    if (!onBook() || !e.target.matches('[data-ep-pageform]')) return;
+    e.preventDefault();
+    const inp = e.target.querySelector('[data-ep-pageno]'), n = String(+inp.value);
+    const all = rail ? [...rail.children] : [], b = inp.value && all.find(x => x.dataset.epPage === n);
+    if (!b) {
+      const nums = all.map(x => +x.dataset.epPage);
+      inp.title = nums.length ? `มีหน้า ${Math.min(...nums)}–${Math.max(...nums)}` : '';
+      inp.classList.add('bad'); setTimeout(() => inp.classList.remove('bad'), 900);
+      return;
+    }
+    sfx('tap'); goPage(b); inp.value = ''; inp.blur();
   });
   bk.addEventListener('change', e => {
     if (!onBook() || !e.target.matches('[data-ep-jump]')) return;
