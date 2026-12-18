@@ -1255,6 +1255,11 @@ create policy "limu_packs_rw" on storage.objects
   }
 
   async function refreshAllModules() {
+    // a books pack (kind 'vault', js/vault.js) was just imported: reload so the book scripts load from it
+    if (typeof Vault !== 'undefined' && !Vault.on) {
+      const got = await list('vault').catch(() => []);
+      if (got.some(r => r.id === 'books')) { Vault.mark(); if (typeof toast === 'function') toast('นำเข้าหนังสือทั้งชั้นแล้ว กำลังเปิดใหม่...', { icon: 'check' }); setTimeout(() => location.reload(), 900); return; }
+    }
     if (window.OFFY_EXAM_API && typeof window.OFFY_EXAM_API.refresh === 'function') await window.OFFY_EXAM_API.refresh();
     if (window.OFFY_COURSE_API && typeof window.OFFY_COURSE_API.refresh === 'function') await window.OFFY_COURSE_API.refresh();
     await renderSettingsHub();

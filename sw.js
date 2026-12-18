@@ -1,7 +1,7 @@
 // Library of Limu · new offy v6 (lab) — offline support.
 // Bump CACHE_NAME whenever app files change so old caches are dropped.
-const CACHE_NAME = 'new-offy-v6-129';
-const CORE_ASSETS = ['./', './index.html', './css/app.css', './css/navhide.css', './js/navhide.js', './css/v4.css', './css/five.css', './css/poly.css', './css/books5.css', './css/sbook.css', './css/refbooks.css', './css/timebook.css', './css/cbook.css', './css/hzread.css', './css/enpower.css', './css/bookwords.css', './css/hskbook.css', './css/exam.css', './css/exambook.css', './css/ibooks.css', './css/tree.css', './css/digi.css', './css/compose.css', './css/ink.css', './css/room.css', './js/i18n-en.js', './js/gate.js', './js/core.js', './js/cloud.js', './js/play.js', './js/games.js', './js/room.js', './js/app.js', './js/gami.js', './js/scene.js', './js/views.js', './js/library.js', './css/library.css', './data/nonhsk.js', './data/words.js', './data/hsk.js', './data/synonyms.js', './data/hskspec.js', './js/books5.js', './js/gbook.js', './js/sbook.js', './js/refbooks.js', './js/timebook.js', './js/numbook.js', './js/cbook.js', './js/hzread.js', './js/enpower.js', './js/bookwords.js', './js/hskbook.js', './js/exam.js', './js/pack.js', './data/exambook.js', './js/exambook.js', './js/ibooks.js', './js/ink.js', './js/tree.js', './js/sky.js', './js/digi.js', './js/compose.js', './js/handpad.js', './js/hanzi.js', './js/credits.js', './js/five.js', './data/poly.js', './js/poly.js', './data/books.js', './manifest.json', './fonts/PinyinSans.woff', './fonts/KaiTi.woff', './icon.svg', './icons/icon-180.png', './icons/icon-192.png'];
+const CACHE_NAME = 'new-offy-v6-138';
+const CORE_ASSETS = ['./', './index.html', './css/app.css', './css/navhide.css', './js/navhide.js', './css/v4.css', './css/five.css', './css/poly.css', './css/books5.css', './css/sbook.css', './css/refbooks.css', './css/timebook.css', './css/cbook.css', './css/hzread.css', './css/enpower.css', './css/bookwords.css', './css/hskbook.css', './css/exam.css', './css/exambook.css', './css/ibooks.css', './css/tree.css', './css/digi.css', './css/compose.css', './css/ink.css', './css/room.css', './js/i18n-en.js', './js/gate.js', './js/vault.js', './js/core.js', './js/cloud.js', './js/play.js', './js/games.js', './js/room.js', './js/app.js', './js/gami.js', './js/scene.js', './js/views.js', './js/library.js', './css/library.css', './data/nonhsk.js', './data/words.js', './data/hsk.js', './js/books5.js', './js/gbook.js', './js/sbook.js', './js/cbook.js', './js/hzread.js', './js/enpower.js', './js/bookwords.js', './js/hskbook.js', './js/exam.js', './js/pack.js', './js/exambook.js', './js/ibooks.js', './js/ink.js', './js/tree.js', './js/sky.js', './js/digi.js', './js/compose.js', './js/handpad.js', './js/hanzi.js', './js/credits.js', './js/five.js', './data/poly.js', './js/poly.js', './manifest.json', './fonts/PinyinSans.woff', './fonts/KaiTi.woff', './icon.svg', './icons/icon-180.png', './icons/icon-192.png'];
 // The Thai interface fonts come from Google Fonts. They are fetched and kept at install time
 // (the stylesheet and every font file it points to), so even the very first offline start keeps its typeface.
 const FONT_CSS = ['https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Serif+Thai:wght@600;700&display=swap'];
@@ -26,8 +26,55 @@ self.addEventListener('activate', event => {
 });
 // Network-first (always the newest files); the cache is only the offline fallback.
 // Fonts and the stroke-order library from the CDNs are cached too, so they keep working offline once seen.
+// ---------- the book vault (js/vault.js) ----------
+// Book content is not in Git or on the public site. A friend imports offy-books.limupack (IndexedDB 'limu_packs_v1',
+// record 'vault:books', one blob per file) and this worker answers every request for a vault file from it.
+// On the owner's machine (localhost) the files are on disk, so the network comes first there.
+const VAULT_RE = /^(?:data\/(?:books5?|exambook|hskspec|synonyms)\.js|data\/grammar\/|books\/|js\/(?:refbooks|timebook|numbook)\.js)/;
+const VAULT_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(self.location.hostname);
+function vaultPath(url) {
+  const scope = self.registration ? self.registration.scope : new URL('./', self.location).href;
+  const u = new URL(url); u.search = ''; u.hash = '';
+  const href = u.href;
+  return href.startsWith(scope) ? decodeURIComponent(href.slice(scope.length)) : null;
+}
+function vaultBlob(path) {
+  return new Promise(resolve => {
+    let open; try { open = indexedDB.open('limu_packs_v1'); } catch (e) { resolve(null); return; }
+    open.onerror = () => resolve(null);
+    open.onupgradeneeded = () => { try { open.transaction.abort(); } catch (e) { } resolve(null); };
+    open.onsuccess = () => {
+      const db = open.result;
+      if (!db.objectStoreNames.contains('blobs')) { db.close(); resolve(null); return; }
+      const r = db.transaction('blobs', 'readonly').objectStore('blobs').get('vault:books::' + path);
+      r.onsuccess = () => { db.close(); resolve(r.result || null); };
+      r.onerror = () => { db.close(); resolve(null); };
+    };
+  });
+}
+async function vaultResponse(req, path) {
+  const item = await vaultBlob(path);
+  if (!item) return null;
+  const buf = item instanceof Blob ? await item.arrayBuffer() : item.buf;
+  const type = (item.mime || (item instanceof Blob && item.type) || 'application/octet-stream');
+  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') || '');
+  if (range) {   // audio in Safari asks for byte ranges
+    const size = buf.byteLength, start = range[1] ? +range[1] : 0, end = range[2] ? Math.min(+range[2], size - 1) : size - 1;
+    return new Response(buf.slice(start, end + 1), { status: 206, headers: { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1), 'Accept-Ranges': 'bytes' } });
+  }
+  return new Response(buf, { status: 200, headers: { 'Content-Type': type, 'Content-Length': String(buf.byteLength), 'Accept-Ranges': 'bytes' } });
+}
+async function vaultFetch(req, path) {
+  const net = () => fetch(req).then(r => (r && r.ok ? r : null)).catch(() => null);
+  if (VAULT_LOCAL) return (await net()) || (await vaultResponse(req, path)) || new Response('', { status: 404 });
+  return (await vaultResponse(req, path)) || (await net()) || new Response('', { status: 404 });
+}
 self.addEventListener('fetch', event => {
   const req = event.request;
+  if (req.method === 'GET' && new URL(req.url).origin === self.location.origin) {
+    const vp = vaultPath(req.url);
+    if (vp && VAULT_RE.test(vp)) { event.respondWith(vaultFetch(req, vp)); return; }
+  }
   if (req.method !== 'GET' || !/^https?:/.test(req.url) || /\/audio\/(?:course|exam)\/|supabase\.co\//.test(req.url)) return;
   const same = new URL(req.url).origin === self.location.origin;
   const net = same ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req);

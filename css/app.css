@@ -1007,3 +1007,12 @@ html.gated .js-cloud-btn, html.gated .v5-tag, html.gated #sCloudCard, html.gated
 .gate.shake .gate-form { animation: shake .4s ease; }
 @keyframes gate-in { from { transform: scale(.6) rotate(-14deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .gate-seal, .gate-list li { animation: none; } }
+
+/* ---------- book vault (js/vault.js): the shelf asks for the books pack ---------- */
+.shelf-pack { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: 20px;
+  background: var(--surface); box-shadow: 0 0 0 1px var(--line); animation: rise .5s var(--spring, ease) both; }
+.shelf-pack .sp-ic { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; background: var(--accent-soft); color: var(--accent); }
+.shelf-pack .sp-ic .ic { width: 24px; height: 24px; }
+.shelf-pack .sp-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.shelf-pack .sp-t small { color: var(--muted); line-height: 1.45; }
+@media (max-width: 520px) { .shelf-pack { flex-wrap: wrap; } .shelf-pack .btn { width: 100%; } }

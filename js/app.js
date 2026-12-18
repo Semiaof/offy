@@ -482,17 +482,21 @@ const Library = {
     }
     if (lead) lead.hidden = false;
     shelf.classList.remove('is-empty');
-    const ready = SHELF.filter(b => b.id), soon = SHELF.filter(b => !b.id);
-    shelf.innerHTML = ready.concat(soon).map((b, i) => b.id
+    // books whose content is in the book vault (js/vault.js) stay off the shelf until the owner's books pack is imported
+    const noVault = typeof Vault !== 'undefined' && !Vault.on;
+    const list = noVault ? SHELF.filter(b => !Vault.needs(b)) : SHELF;
+    const ready = list.filter(b => b.id), soon = list.filter(b => !b.id);
+    const ask = noVault ? `<div class="shelf-pack" style="--i:0"><span class="sp-ic">${ic('books')}</span><div class="sp-t"><b>${T('หนังสือทั้งชั้นมาจากไฟล์แพ็ก')}</b><small>${T('ขอไฟล์ offy-books.limupack จากเจ้าของแอป แล้วนำเข้าในหน้าตั้งค่า')}</small></div><button class="btn sm primary" data-vault-import>${ic('down')}${T('ไปนำเข้า')}</button></div>` : '';
+    shelf.innerHTML = ask + ready.concat(soon).map((b, i) => b.id
       ? `<a class="bk" href="#/book/${b.id}" style="--c:${BOOK_COLOR[b.c]};--i:${i}" aria-label="${esc(b.th)}"><span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${b.tag}</span></a>`
       : `<button class="bk soon" data-soon style="--i:${i}" aria-label="${esc(b.th)} ${T('เร็ว ๆ นี้')}">${ic('lock', 'lk')}<span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${T('เร็ว ๆ นี้')}</span></button>`).join('');
-    shelf.onclick = e => { if (e.target.closest('[data-soon]')) toast(`${T('เล่มนี้กำลังจัดทำเนื้อหา')}`, { icon: 'lock' }); };
+    shelf.onclick = e => { if (e.target.closest('[data-vault-import]')) { Router.go('/settings'); return; } if (e.target.closest('[data-soon]')) toast(`${T('เล่มนี้กำลังจัดทำเนื้อหา')}`, { icon: 'lock' }); };
   }
 };
 const Book = {
   id: null, i: 0, pos: {},
   show(id) {
-    const m = BOOK_META[id]; if (!m) { Router.replace('/library'); return; }
+    const m = BOOK_META[id]; if (!m || (typeof Vault !== 'undefined' && Vault.missing(id))) { Router.replace('/library'); return; }
     this.id = id; this.i = this.pos[id] || 0;
     $('#bkVol').textContent = m.vol; $('#bkTitle').innerHTML = m.title.replace(/^(\S+)/, '<span class="hz">$1</span>');
     $('#bkToc').hidden = m.toc === null;
