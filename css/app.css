@@ -840,6 +840,11 @@ body.immersive .start-bar .btn.primary { flex: 1; }
 .bk.soon { --c: var(--surface-3); color: var(--muted); box-shadow: none; border: 1px dashed var(--line-2); background: var(--surface-2); }
 .bk.soon::before { background: var(--surface-3); }
 .bk.soon .lk { position: absolute; right: 12px; top: 12px; width: 16px; height: 16px; opacity: .6; }
+.hsk-sec { grid-column: 1 / -1; margin-top: 10px; }
+.hsk-sec h3 { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--muted); display: flex; align-items: baseline; gap: 8px; }
+.hsk-sec h3 b { font: 700 18px var(--hz); color: var(--c); }
+.hsk-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 14px; }
+.hsk-bk .bk-hz { font-size: clamp(18px, 3.4vw, 22px); }
 @media (hover: hover) { .bk:not(.soon):hover { transform: translateY(-6px) rotate(-1.5deg); box-shadow: 0 20px 36px color-mix(in srgb, var(--c) 36%, transparent); } }
 /* Empty bookshelf state when password gate is still locked */
 .shelf.is-empty { display: block; }
@@ -1016,3 +1021,10 @@ html.gated .js-cloud-btn, html.gated .v5-tag, html.gated #sCloudCard, html.gated
 .shelf-pack .sp-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .shelf-pack .sp-t small { color: var(--muted); line-height: 1.45; }
 @media (max-width: 520px) { .shelf-pack { flex-wrap: wrap; } .shelf-pack .btn { width: 100%; } }
+
+/* VOL.19 / VOL.20: the book's printed cover fills the shelf card */
+.bk-art { padding: 0; background: var(--surface-2); }
+.bk-art > .bk-cv { position: absolute; inset: 0; z-index: -1; display: block; }
+.bk-art > .bk-cv svg, .bk-art > .bk-cv img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bk-art > :not(.bk-cv) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bk-art::before { z-index: 1; }

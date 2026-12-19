@@ -67,9 +67,13 @@ function setTheme(next, origin) {
   const R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
   try {
     const root = document.documentElement; root.dataset.vtTheme = '1';          // the menu bar joins the circular reveal instead of fading on its own
+    /* the reveal is a CSS animation on the new picture (v4.css, html[data-vt-theme]), so it is there from the very first frame.
+       Started from script once the transition was ready, a frame could go by first with the whole new theme showing:
+       the screen flashed white (or black) before the circle began. */
+    root.style.setProperty('--vt-x', x + 'px'); root.style.setProperty('--vt-y', y + 'px'); root.style.setProperty('--vt-r', Math.ceil(R) + 'px');
     const vt = document.startViewTransition(apply);
-    vt.finished.finally(() => delete root.dataset.vtTheme).catch(() => { }); vt.updateCallbackDone.catch(() => { });
-    vt.ready.then(() => document.documentElement.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${R}px at ${x}px ${y}px)`] }, { duration: 640, easing: 'cubic-bezier(.4,0,.2,1)', pseudoElement: '::view-transition-new(root)' })).catch(() => { });
+    vt.finished.finally(() => { delete root.dataset.vtTheme; ['--vt-x', '--vt-y', '--vt-r'].forEach(k => root.style.removeProperty(k)); }).catch(() => { });
+    vt.updateCallbackDone.catch(() => { }); vt.ready.catch(() => { });
   } catch (e) { apply(); }
 }
 function toggleTheme(e) { sfx('pop'); setTheme(currentTheme() === 'dark' ? 'light' : 'dark', e && e.currentTarget); }
@@ -463,6 +467,15 @@ const BOOK_META = {
   deep: { vol: 'VOL. 13 · Pronunciation', title: `发音进阶 ${T('เจาะลึกการออกเสียง')}`, pages: () => BOOKS.deep, labels: ['a', 'b', '1', '2', '3', '4', '5', '6', '7', '8'], toc: 1 },
   pos: { vol: 'VOL. 05 · Grammar', title: `汉语词类 ${T('ชนิดของคำ')}`, pages: () => [`<h3>${T('ชนิดของคำในภาษาจีน')}</h3><p class="muted">${T('ชนิดของคำในภาษาจีนมีทั้งหมด 13 ชนิด แตะเพื่อดูคำศัพท์ชนิดนั้นในคลังคำ')}</p>${BOOKS.pos}`], labels: ['1'], toc: null }
 };
+/* HSK books, one slot per system and level (skeleton). `go` = where the slot opens once its book exists; no `go` = still a blank spine.
+   3.0 L1–4 open the course book at that level (the book shows its own "not here yet" state) */
+const HSK_SHELF = [
+  { sys: '3.0', th: 'HSK 3.0 (ระบบใหม่ 2026)', hz: '新HSK', c: 'orange', lv: [
+    { n: '1', go: '#/book/course/1' }, { n: '2', go: '#/book/course/2' }, { n: '3', go: '#/book/course/3' }, { n: '4', go: '#/book/course/4b/11' },
+    { n: '5' }, { n: '6' }, { n: '7-9' }] },
+  { sys: '2.0', th: 'HSK 2.0 (2010)', hz: '旧HSK', c: 'blue', lv: [{ n: '1' }, { n: '2' }, { n: '3' }, { n: '4' }, { n: '5' }, { n: '6' }] },
+  { sys: '1.0', th: 'HSK 1.0 (甲乙丙丁)', hz: '老HSK', c: 'green', lv: [{ n: '甲' }, { n: '乙' }, { n: '丙' }, { n: '丁' }] }
+];
 const Library = {
   packs: null,   // 'kind:id' of the packs imported on this device (filled by LimuPack.list, then the shelf redraws)
   /** is this book on this device? The shelf is open to everyone and shows only the books that are here:
@@ -475,7 +488,48 @@ const Library = {
     if (b.vol === '17') return any('exam');
     if (b.vol === '19') return p.has('course:hzread1');
     if (b.vol === '20') return p.has('course:enpower1');
+    if (b.vol === '21') return p.has('course:hsk4b1');
     return true;
+  },
+  // VOL.19 / VOL.20: the book's own printed cover on the shelf (from the pack; the SVG is cached so the shelf stays light)
+  cover(b) {
+    const key = b.vol === '21' ? 'hsk4b1' : b.vol === '20' ? 'enpower1' : b.vol === '19' ? 'hzread1' : '';
+    if (!key) return '';
+    if (key === 'hsk4b1') return '<span class="bk-cv"><img src="data/course/img/hsk4b/cover.jpg" alt="" loading="lazy" onerror="this.closest(\'.bk\').classList.remove(\'bk-art\');this.remove()"></span>';
+    if (key === 'hzread1') {
+      // the printed cover from the pack, kept on the device as a small JPEG after the first load; no copy yet and no file → the colour card
+      let src = '';
+      try { src = localStorage.getItem('offy.cover.hzread1') || ''; } catch (e) { }
+      if (!src && !this._cvh && window.OFFY_COURSE_API) {
+        this._cvh = true;
+        const cat = OFFY_COURSE_API.listCatalog().find(c => c.key === key);
+        OFFY_COURSE_API.ensurePack(cat).then(d => {
+          const u = d && d.coverImg; if (!u) return;
+          const im = new Image();
+          im.onload = () => {
+            try {
+              const c = document.createElement('canvas'); c.width = 360; c.height = Math.round(im.naturalHeight * 360 / im.naturalWidth);
+              c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+              localStorage.setItem('offy.cover.hzread1', c.toDataURL('image/jpeg', .84));
+            } catch (e) { return; }
+            if ($('#v-library').classList.contains('active')) this.show();
+          };
+          im.src = u;
+        }).catch(() => { });
+      }
+      return `<span class="bk-cv"><img src="${src || 'data/course/img/hzread1/cover.jpg'}" alt="" loading="lazy" onerror="this.closest('.bk').classList.remove('bk-art');this.remove()"></span>`;
+    }
+    let svg = '';
+    try { svg = localStorage.getItem('offy.cover.' + key) || ''; } catch (e) { }
+    if (!svg && !this._cv && window.OFFY_COURSE_API) {
+      this._cv = true;
+      const cat = OFFY_COURSE_API.listCatalog().find(c => c.key === key);
+      OFFY_COURSE_API.ensurePack(cat).then(d => {
+        const sv = d && d.art && d.art.front_cover;
+        if (sv) { try { localStorage.setItem('offy.cover.' + key, sv.replace('preserveAspectRatio="xMidYMid meet"', 'preserveAspectRatio="xMidYMid slice"')); } catch (e) { return; } if ($('#v-library').classList.contains('active')) this.show(); }
+      }).catch(() => { });
+    }
+    return svg ? `<span class="bk-cv">${svg}</span>` : '';
   },
   show() {
     const shelf = $('#shelf'), lead = $('#v-library .lead');
@@ -504,8 +558,14 @@ const Library = {
       return;
     }
     shelf.innerHTML = ask + ready.concat(soon).map((b, i) => b.id
-      ? `<a class="bk" href="#/book/${b.id}" style="--c:${BOOK_COLOR[b.c]};--i:${i}" aria-label="${esc(b.th)}"><span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${b.tag}</span></a>`
+      ? `<a class="bk${this.cover(b) ? ' bk-art' : ''}" href="#/book/${b.id}" style="--c:${BOOK_COLOR[b.c]};--i:${i}" aria-label="${esc(b.th)}">${this.cover(b)}<span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${b.tag}</span></a>`
       : `<button class="bk soon" data-soon style="--i:${i}" aria-label="${esc(b.th)} ${T('เร็ว ๆ นี้')}">${ic('lock', 'lk')}<span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${T('เร็ว ๆ นี้')}</span></button>`).join('');
+    shelf.insertAdjacentHTML('beforeend', HSK_SHELF.map(g => `<div class="hsk-sec" style="--c:${BOOK_COLOR[g.c]}"><h3><b>${g.hz}</b> ${esc(g.th)}</h3><div class="hsk-row">${g.lv.map((l, i) => {
+      const num = /^\d/.test(l.n), big = num ? 'HSK ' + l.n : 'HSK ' + l.n, th = num ? `${T('ระดับ')} ${l.n}` : `${T('ระดับ')} ${l.n}`;
+      return l.go
+        ? `<a class="bk hsk-bk" href="${l.go}" style="--c:${BOOK_COLOR[g.c]};--i:${i}" aria-label="${esc(g.sys + ' ' + big)}"><span class="bk-vol">${g.sys}</span><span class="bk-hz hz">${big}</span><span class="bk-th">${th}</span><span class="bk-tag">${g.sys}</span></a>`
+        : `<button class="bk hsk-bk soon" data-soon style="--i:${i}" aria-label="${esc(g.sys + ' ' + big)} ${T('เร็ว ๆ นี้')}">${ic('lock', 'lk')}<span class="bk-vol">${g.sys}</span><span class="bk-hz hz">${big}</span><span class="bk-th">${th}</span><span class="bk-tag">${T('เร็ว ๆ นี้')}</span></button>`;
+    }).join('')}</div></div>`).join(''));
     shelf.onclick = e => { if (e.target.closest('[data-vault-import]')) { Router.go('/settings'); return; } if (e.target.closest('[data-soon]')) toast(`${T('เล่มนี้กำลังจัดทำเนื้อหา')}`, { icon: 'lock' }); };
   }
 };

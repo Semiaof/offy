@@ -295,6 +295,14 @@ html[data-vt="fade"]::view-transition-old(root) { animation: none; }
 html[data-vt="fade"]::view-transition-new(root) { animation: vtFadeIn .22s ease-out both; }
 @keyframes vtFadeIn { from { opacity: 0; } }
 ::view-transition-group(nav) { animation: none; }
+/* light ↔ dark: the new theme spreads out in a circle from the button pressed (js/app.js setTheme sets the centre and size).
+   In CSS so it starts with the transition itself: no frame of the whole new theme before the circle */
+html[data-vt-theme]::view-transition-old(root) { animation: none; }
+html[data-vt-theme]::view-transition-new(root) { animation: vtTheme .64s cubic-bezier(.4, 0, .2, 1) both; }
+@keyframes vtTheme {
+  from { clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%)); }
+  to { clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 50%) var(--vt-y, 50%)); }
+}
 
 /* long-press on buttons, cards and headings should not start a text selection or the copy callout */
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

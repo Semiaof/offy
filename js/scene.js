@@ -13,8 +13,11 @@ const Scene = {
     if (reducedMotion()) return;
     const loop = ts => {
       if (!cv.isConnected) return;
+      // another page is open (the home view is display:none): stop for good; Home.show mounts a fresh canvas when it comes back
+      if (!cv.offsetParent) { this.raf = 0; return; }
       this.raf = requestAnimationFrame(loop);
       if (document.hidden || ts - this.last < 50) return;     // ~20 fps is plenty for mist
+      if (cv.getBoundingClientRect().bottom < 0) return;     // scrolled out of sight: nothing to paint
       this.last = ts; this.t = ts / 1000; this.px += (this.tx - this.px) * .06; this.draw();
     };
     this.raf = requestAnimationFrame(loop);

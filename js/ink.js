@@ -66,6 +66,8 @@ const BookInk = (() => {
     const bi = (typeof Book !== 'undefined' && typeof Book.i === 'number') ? Book.i : 0;
     const vol = ($('#bkVol') && $('#bkVol').textContent || '').trim().slice(0, 52);
     // VOL.20 is one page from cover to cover; its header only says which lesson is on screen
+    const cbw = document.querySelector('#cbLesson.cbw');   // a one-page course book (VOL. 21) is one page too
+    if (cbw) return `${bid}|${cbw.dataset.cbw}|whole`;
     return bid === 'enpower' ? `${bid}|whole` : `${bid}|${bi}|${vol}`;
   }
 

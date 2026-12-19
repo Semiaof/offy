@@ -30,6 +30,10 @@
     const c = kit.prefs();
     return c.ep || (c.ep = { py: false, tr: false, lang: 'th', orig: false, sz: 'md' });
   };
+  /* toolbar state, remembered on this device: pin = never tuck away while reading, hide = folded up to its tab */
+  const BARK = 'offy.epBar';
+  const barPrefs = () => { try { return Object.assign({ pin: false, hide: false }, JSON.parse(localStorage.getItem(BARK) || '{}')); } catch (e) { return { pin: false, hide: false }; } };
+  const saveBar = p => { try { localStorage.setItem(BARK, JSON.stringify(p)); } catch (e) { } };
   const lessonNo = el => +el.closest('[data-lesson]').dataset.lesson;
   const prog = n => {
     const pr = kit.progOf(`${KEY}:L${n}`);
@@ -449,25 +453,27 @@
     flush();
     return `<div class="ep fs-${st.sz}${st.py ? ' show-py' : ''}${st.tr ? ' show-tr' : ''}${st.orig ? ' show-orig' : ''}" id="epBook" data-lang="${st.lang}">
       <div class="ep-cover" id="ep-front">
-        <div class="ep-plate ep-card" style="--c:#2e6aa8" role="img" aria-label="ปกหน้า 能源电力专业汉语 基础篇 ภาษาจีนพลังงานและไฟฟ้า">
-          <span class="bk-vol">VOL. 20</span>
-          <span class="bk-hz hz">能源电力</span>
-          <span class="ep-card-sub hz">专业汉语（基础篇）</span>
-          <span class="bk-th">ภาษาจีนพลังงานและไฟฟ้า</span>
-          <span class="bk-tag">Energy &amp; Power · 14 บท</span>
-        </div>
+        <div class="ep-plate">${art(book, 'front_cover', 'ปกหน้าของหนังสือ 能源电力专业汉语 基础篇')}</div>
       </div>
-      <div class="ep-bar" role="toolbar" aria-label="เครื่องมือการอ่าน">
+      <div class="ep-bar${barPrefs().hide ? ' away' : ''}" role="toolbar" aria-label="เครื่องมือการอ่าน">
         <button type="button" class="ep-ctrl" data-ep-to="ep-toc">${ic('chev-l')} ${zh('目录')}</button>
         <form class="ep-jumpgrp" data-ep-pageform autocomplete="off">
           <input class="ep-ctrl ep-pgno" data-ep-pageno type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" enterkeyhint="go" placeholder="หน้า" aria-label="พิมพ์เลขหน้าแล้วกดไป">
           <select class="ep-ctrl" data-ep-jump aria-label="ไปที่หัวข้อ"></select>
         </form>
-        <button type="button" class="ep-ctrl${st.py ? ' on' : ''}" data-ep-toggle="py" aria-pressed="${!!st.py}">พินอิน</button>
-        <button type="button" class="ep-ctrl${st.tr ? ' on' : ''}" data-ep-toggle="tr" aria-pressed="${!!st.tr}">คำแปล</button>
-        <button type="button" class="ep-ctrl" data-ep-toggle="lang" title="ภาษาของคำแปล">${LANG_LABEL[st.lang]}</button>
-        <button type="button" class="ep-ctrl${st.orig ? ' on' : ''}" data-ep-toggle="orig" aria-pressed="${!!st.orig}">ต้นฉบับ</button>
-        <button type="button" class="ep-ctrl" data-ep-toggle="sz" aria-label="ขนาดตัวอักษร">${SZ_LABEL[st.sz]}</button>
+        <span class="ep-grow"></span>
+        <button type="button" class="ep-ctrl ep-ico js-theme" data-ep-theme aria-label="สลับธีมสว่าง/มืด" title="ธีม">${ic(currentTheme() === 'dark' ? 'sun' : 'moon')}</button>
+        <button type="button" class="ep-ctrl ep-ico${barPrefs().pin ? ' on' : ''}" data-ep-pin aria-pressed="${!!barPrefs().pin}" aria-label="ล็อกแถบไว้ ไม่ให้ซ่อนเอง" title="ล็อกแถบ">${ic('pin')}</button>
+        <button type="button" class="ep-ctrl ep-tog${st.py ? ' on' : ''}" data-ep-toggle="py" aria-pressed="${!!st.py}">${ic(st.py ? 'eye' : 'eye-off')}<span>พินอิน</span></button>
+        <button type="button" class="ep-ctrl ep-aa" data-ep-pop aria-haspopup="dialog" aria-expanded="false" aria-label="ตั้งค่าการอ่าน"><b>Aa</b><span>การอ่าน</span>${ic('chev-d')}</button>
+        <div class="ep-pop" role="dialog" aria-label="ตั้งค่าการอ่าน" hidden>
+          <div class="ep-pop-row"><div class="ep-pop-lbl">คำแปล</div>
+            <div class="ep-seg" role="group" aria-label="คำแปล">${[['off', 'ปิด'], ['th', 'ไทย'], ['en', 'EN'], ['both', 'ไทย+EN']].map(([v, t]) => `<button type="button" data-ep-set="tr:${v}" class="${(st.tr ? st.lang : 'off') === v ? 'on' : ''}" aria-pressed="${(st.tr ? st.lang : 'off') === v}">${t}</button>`).join('')}</div></div>
+          <div class="ep-pop-row"><div class="ep-pop-lbl">ขนาดตัวอักษร</div>
+            <div class="ep-seg" role="group" aria-label="ขนาดตัวอักษร">${[['sm', 'เล็ก', 12], ['md', 'กลาง', 15], ['lg', 'ใหญ่', 18]].map(([v, t, px]) => `<button type="button" data-ep-set="sz:${v}" class="${st.sz === v ? 'on' : ''}" aria-pressed="${st.sz === v}"><span style="font-size:${px}px">ก</span> ${t}</button>`).join('')}</div></div>
+          <button type="button" class="ep-pop-sw${st.orig ? ' on' : ''}" data-ep-toggle="orig" aria-pressed="${!!st.orig}">
+            <span><b>ข้อความที่พิมพ์ในเล่ม</b><small>แสดงจุดที่เล่มพิมพ์ต่างจากฉบับที่แก้แล้ว</small></span><i class="ep-sw-track"></i></button>
+        </div>
       </div>
       ${renderFront(book)}${renderToc(book)}
       ${parts.join('')}
@@ -694,11 +700,12 @@
      When there are more numbers than the screen holds, the column scrolls and keeps the current one in view. */
   let rail = null, railRaf = 0, railFor = null, railOn = null, railHeld = false;
   const bookOpen = () => /^#\/book\/enpower(\/|$)/.test(location.hash) && !!root();
-  function dropRail() { if (rail) rail.remove(); rail = null; topsC = null; cvMap = null; clearTimeout(cvTimer); railFor = null; railOn = null; railHeld = false; document.documentElement.classList.remove('ep-railed'); }
+  function dropRail() { if (barTab) { barTab.remove(); barTab = null; } if (widthRO) { widthRO.disconnect(); widthRO = null; } anchor = null; if (rail) rail.remove(); rail = null; topsC = null; cvMap = null; clearTimeout(cvTimer); cvTodo.clear(); railFor = null; railOn = null; railHeld = false; document.documentElement.classList.remove('ep-railed'); }
   const under = () => parseFloat(getComputedStyle(root()).getPropertyValue('--ep-top')) || 70;
   const topOf = el => Math.max(0, el.getBoundingClientRect().top + scrollY - under());
   function goTo(id) {
     let el = document.getElementById(id); if (!el) return;
+    if (cvTodo.size) cvNow(el.closest('.ep-lesson, #ep-app'));
     const t = el.querySelector('.ep-sheet') || el;   // a part made of pages: land on its first page
     let y = t.getBoundingClientRect().top + scrollY;
     const m = cvMap && cvMap.anchors[id];
@@ -743,17 +750,23 @@
      (content-visibility), sized to what it measured when everything was shown, so page positions and the rail stay exact. */
   let cvMap = null, cvTimer = 0;
   const CVSUP = typeof CSS !== 'undefined' && CSS.supports && CSS.supports('content-visibility', 'auto') && !/[?&]nocv\b/.test(location.search);   // else: the same job done by hand (.ep-far)
-  function fitCV() {
-    cvTimer = 0;
+  let cvBusy = false;
+  /** measure every lesson — or only `only` (one lesson whose content just changed: an answer checked), the rest keeping their sizes */
+  function fitCV(only, now) {
+    if (!only) cvTimer = 0;
     if (!bookOpen() || !rail) return;
-    if (railHeld) { cvTimer = setTimeout(fitCV, 400); return; }
-    const arts = $$('.ep-lesson, #ep-app', root());
+    if (!now && cvBusy) { setTimeout(() => fitCV(only), 300); return; }
+    if (!now && railHeld) { setTimeout(() => fitCV(only), 400); return; }
+    const all = $$('.ep-lesson, #ep-app', root());
+    const part = !!(only && cvMap && only.isConnected && all.includes(only));
+    const arts = part ? [only] : all;
     // what the reader is looking at must stay put even if the measuring finds the skipped lessons a little taller (a font arriving late)
     let keep = null;   // the lesson the reader is in: if the lessons above it turn out taller, move along with it
-    for (const a of arts) { if (a.getBoundingClientRect().top <= under() + 24) keep = a; else break; }
+    for (const a of all) { if (a.getBoundingClientRect().top <= under() + 24) keep = a; else break; }
     const keepTop = keep ? keep.getBoundingClientRect().top : 0;
     arts.forEach(a => a.classList.remove('ep-cv', 'ep-far'));
-    const top = new Map(), anchors = {};
+    const top = new Map(), anchors = part ? cvMap.anchors : {};
+    if (part) Object.keys(anchors).forEach(k => { if (anchors[k][0] === only.id) delete anchors[k]; });
     arts.forEach(a => {
       const r = a.getBoundingClientRect(), cs = getComputedStyle(a), y0 = r.top + scrollY, f = k => parseFloat(cs[k]) || 0;
       top.set(a, y0);
@@ -761,17 +774,152 @@
       a.style.setProperty('--cv-h', Math.max(0, Math.round(r.height - f('paddingTop') - f('paddingBottom') - f('borderTopWidth') - f('borderBottomWidth'))) + 'px');
       [a, ...$$('[id]', a)].forEach(el => { const t = el.querySelector('.ep-sheet') || el; anchors[el.id] = [a.id, t.getBoundingClientRect().top + scrollY - y0]; });
     });
-    const pages = [...rail.children].map(b => {
+    const pages = [...rail.children].map((b, i) => {
       const sec = document.getElementById(b.dataset.in), a = sec && sec.closest('.ep-lesson, #ep-app'); if (!a) return null;
+      if (part && a !== only) return cvMap.pages[i];
       const y = (sec.dataset.lesson || 'paged' in sec.dataset) ? pageTop(+b.dataset.epPage, sec) : topOf(sec);
       return [a.id, y - top.get(a)];
     });
-    cvMap = { arts, anchors, pages };
+    arts.forEach(a => cvTodo.delete(a));
+    cvMap = { arts: all, anchors, pages, sig: cvSig() };
+    if (!cvTodo.size) cvSave(all, anchors, pages); else cvGuessRest();
     if (keep && keep.isConnected) { const d = keep.getBoundingClientRect().top - keepTop; if (Math.abs(d) > 1) scrollTo({ top: scrollY + d, behavior: 'instant' }); }
-    if (CVSUP) arts.forEach(a => a.classList.add('ep-cv')); else updateFar();
     topsC = null;
+    if (!CVSUP) { updateFar(); return; }
+    /* Chrome gives a skipped lesson the size it had the last time it was PAINTED (content-visibility: auto remembers it, whatever the CSS says).
+       Switching the lessons off and on again inside one task never paints them, so the old, stale sizes came back and every re-measure
+       moved the page by thousands of pixels. Let one frame paint everything, then skip again. */
+    cvBusy = true;
+    const keepTop2 = keep && keep.isConnected ? keep.getBoundingClientRect().top : 0, sy2 = scrollY;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      cvBusy = false;
+      if (!bookOpen() || !rail) return;
+      arts.forEach(a => a.classList.add('ep-cv'));
+      // (not after a jump or a scroll in between: that place is the reader's now)
+      if (keep && keep.isConnected && Math.abs(scrollY - sy2) < 2) { const d = keep.getBoundingClientRect().top - keepTop2; if (Math.abs(d) > 1) scrollTo({ top: scrollY + d, behavior: 'instant' }); }
+      topsC = null;
+    }));
   }
-  const refitCV = () => { clearTimeout(cvTimer); cvTimer = setTimeout(fitCV, 450); };
+  /* what to measure again: 'all'; 'changed' = all, but only if the width, a reading setting or the content changed
+     (a tap on the theme or pin button changes nothing); or one lesson element */
+  let cvAll = false, cvChanged = false;
+  const cvOne = new Set();
+  const refitCV = (what = 'all') => {
+    if (what === 'changed') cvChanged = true; else if (what && what.nodeType === 1) cvOne.add(what); else cvAll = true;
+    clearTimeout(cvTimer);
+    cvTimer = setTimeout(() => {
+      const all = cvAll || !cvMap || (cvChanged && cvMap.sig !== cvSig()), one = [...cvOne];
+      cvAll = cvChanged = false; cvOne.clear();
+      if (all && CVSUP && cvMap) {   // lesson by lesson, never the whole book at once
+        // sizes saved for the new width or setting may go straight on: the line being read stays where it is
+        const el = anchor && anchor.el.isConnected && anchor.el.getClientRects().length ? anchor.el : null, t = el && el.getBoundingClientRect().top;
+        if (cvRestore()) { if (el) { const d = el.getBoundingClientRect().top - t; if (Math.abs(d) > 1) scrollTo({ top: scrollY + d, behavior: 'instant' }); } }
+        else { cvMap.arts.forEach(a => cvTodo.add(a)); cvQueue(); }
+      }
+      else if (all) fitCV(); else one.forEach((a, i) => setTimeout(() => fitCV(a), i * 120));
+    }, 450);
+  };
+  /* Nothing saved for this width and these settings (a first open, a turned iPad, a new font size): the lessons start
+     skipped at a guessed height and are measured one at a time in idle moments, the one nearest the reader first.
+     A jump into a lesson not measured yet measures that one first. Laying the whole book out at once froze the first
+     open for 1.3 s on a fast computer (several seconds on a phone); one lesson is ~20 ms. */
+  const cvTodo = new Set();
+  let cvIdle = 0, cvScrollAt = 0;
+  const cvBase = a => (a.id === 'ep-app' ? 0.8 * a.textContent.length : 6000 + 2 * a.getElementsByTagName('*').length) * 786 / Math.max(240, innerWidth - 34);
+  function cvGuess() {
+    if (!CVSUP || !rail) return false;
+    const arts = $$('.ep-lesson, #ep-app', root());
+    arts.forEach(a => { const h = Math.round(cvBase(a)); a.style.setProperty('--cv-h', h + 'px'); a.style.setProperty('--cv-full', h + 'px'); a.classList.add('ep-cv'); cvTodo.add(a); });
+    cvMap = { arts, anchors: {}, pages: [...rail.children].map(() => null), sig: cvSig() };
+    topsC = null;
+    cvQueue();
+    return true;
+  }
+  /** the guesses for the lessons not measured yet, scaled by how the measured ones compare (only below the screen: nothing read moves) */
+  function cvGuessRest() {
+    let m = 0, g = 0;
+    cvMap.arts.forEach(a => { if (!cvTodo.has(a) && a.id !== 'ep-app') { m += a.getBoundingClientRect().height; g += cvBase(a); } });
+    if (!m || !g) return;
+    const k = m / g, vh = innerHeight;
+    cvTodo.forEach(a => { if (a.id !== 'ep-app' && a.getBoundingClientRect().top > vh) { const h = Math.round(cvBase(a) * k) + 'px'; a.style.setProperty('--cv-h', h); a.style.setProperty('--cv-full', h); } });
+  }
+  function cvQueue() {
+    if (cvIdle || !cvTodo.size) return;
+    cvIdle = typeof requestIdleCallback === 'function' ? requestIdleCallback(cvNext, { timeout: 1200 }) : setTimeout(cvNext, 120);
+  }
+  function cvNext() {
+    cvIdle = 0;
+    if (!bookOpen() || !rail || !cvMap) { cvTodo.clear(); return; }
+    if (cvBusy || railHeld || settling || document.hidden || performance.now() - cvScrollAt < 300) { cvIdle = setTimeout(() => { cvIdle = 0; cvQueue(); }, 300); return; }
+    let best = null, bd = Infinity;
+    const vh = innerHeight;
+    for (const a of cvTodo) {
+      if (!a.isConnected) { cvTodo.delete(a); continue; }
+      const r = a.getBoundingClientRect(), d = r.top > vh ? r.top - vh : r.bottom < 0 ? -r.bottom : 0;
+      if (d < bd) { bd = d; best = a; }
+    }
+    if (best) fitCV(best);
+    cvQueue();
+  }
+  /* Chrome keeps the layout of a lesson that was on screen and is skipped again, and every later layout of the page walks
+     through it: after reading a while, each scroll step, tap or answer cost ~15 ms more (60 ms on a phone). Taking the
+     lesson's box away and back (display) drops that; its size stays (remembered), so nothing moves. Lessons well away only. */
+  const cvLeft = new Set(), cvFresh = new WeakSet();
+  let cvLeftJob = 0;
+  document.addEventListener('contentvisibilityautostatechange', e => {
+    const a = e.target;
+    if (!CVSUP || !a.classList || !a.classList.contains('ep-cv')) return;
+    if (!e.skipped) { cvFresh.delete(a); return; }
+    if (cvFresh.has(a)) return;
+    cvLeft.add(a);
+    if (!cvLeftJob) cvLeftJob = typeof requestIdleCallback === 'function' ? requestIdleCallback(cvForget, { timeout: 2000 }) : setTimeout(cvForget, 500);
+  }, true);
+  function cvForget() {
+    cvLeftJob = 0;
+    const vh = innerHeight, fa = document.activeElement, list = [];
+    cvLeft.forEach(a => {
+      if (!a.isConnected || !a.classList.contains('ep-cv') || (fa && fa !== document.body && a.contains(fa))) return;
+      const r = a.getBoundingClientRect(); if (r.bottom < -vh || r.top > 2 * vh) list.push(a);
+    });
+    cvLeft.clear();
+    if (!list.length) return;
+    list.forEach(a => { a.style.display = 'none'; cvFresh.add(a); });
+    getComputedStyle(list[0]).display;
+    list.forEach(a => { a.style.display = ''; });
+  }
+  /** a lesson that is not measured yet, measured right now (before a jump into it) */
+  function cvNow(a) { if (a && cvTodo.has(a) && CVSUP && cvMap) fitCV(a, true); }
+  /* The measuring above lays the whole book out at once: ≈1.3 s on a fast computer, several seconds on a phone, every time
+     the book opened. What it finds is kept per screen width, reading settings and content (its text length: an answer
+     shown changes it), so opening the book again puts the saved sizes on straight away and lays nothing out.
+     Only on opening: after that, a lesson that has been on screen keeps its painted size (see above), so changes measure. */
+  const CV_KEY = 'offy.ep.cv';
+  let cvCached = false;
+  function cvSig() {
+    const r = root(); if (!r) return '';
+    const cls = r.className.split(/\s+/).filter(c => /^(fs-|show-)/.test(c)).sort().join(' ');
+    // the answers kept for each lesson (what restore() puts back, and what checking shows): a different set is a different page
+    const ans = $$('[data-lesson]', r).map(s => { const st = prog(+s.dataset.lesson).st; return JSON.stringify(st).length; }).join('.');
+    return `${innerWidth}|${cls}|${ans}|${rail ? rail.children.length : 0}`;
+  }
+  function cvSave(arts, anchors, pages) {
+    let all; try { all = JSON.parse(localStorage.getItem(CV_KEY)) || {}; } catch (e) { all = {}; }
+    all[cvSig()] = { t: Date.now(), arts: arts.map(a => [a.id, a.style.getPropertyValue('--cv-full'), a.style.getPropertyValue('--cv-h')]), anchors, pages: pages.map(q => q && [q[0], Math.round(q[1])]) };
+    Object.keys(all).sort((a, b) => all[b].t - all[a].t).slice(8).forEach(k => delete all[k]);
+    try { localStorage.setItem(CV_KEY, JSON.stringify(all)); } catch (e) { }
+  }
+  /** the sizes saved for this exact book state, put on before anything is laid out; false if there are none */
+  function cvRestore() {
+    if (!CVSUP || !rail) return false;
+    let rec; try { rec = (JSON.parse(localStorage.getItem(CV_KEY)) || {})[cvSig()]; } catch (e) { rec = null; }
+    const arts = $$('.ep-lesson, #ep-app', root());
+    if (!rec || rec.arts.length !== arts.length || rec.pages.length !== rail.children.length || rec.arts.some((x, i) => x[0] !== arts[i].id)) return false;
+    arts.forEach((a, i) => { a.style.setProperty('--cv-full', rec.arts[i][1]); a.style.setProperty('--cv-h', rec.arts[i][2]); a.classList.add('ep-cv'); });
+    cvMap = { arts, anchors: rec.anchors, pages: rec.pages, sig: cvSig() };
+    cvTodo.clear();
+    topsC = null;
+    return true;
+  }
   /** wait for the pictures to have a size, then measure */
   function fitCVSoon() {
     const wait = $$('img', root()).filter(i => !i.complete).map(i => new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }));
@@ -792,15 +940,96 @@
   }
   let cvW = innerWidth;
   addEventListener('resize', () => { if (innerWidth !== cvW) { cvW = innerWidth; refitCV(); } });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (bookOpen()) refitCV(); });
+  addEventListener('scroll', () => { if (cvTodo.size) cvScrollAt = performance.now(); }, { passive: true });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (bookOpen() && !cvCached) refitCV(); });
   // the web font arrives in pieces, and each piece changes line widths: measure again once they have landed (measuring with everything shown is what asks for them)
-  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { if (cvMap && bookOpen()) refitCV(); });
-  document.addEventListener('click', e => { if (cvMap && e.target.closest && e.target.closest('.ep-bar button, [data-ep-check], [data-ep-redo], [data-ep-reveal]')) refitCV(); });
+  // (sizes restored from an earlier visit were measured with the font in place: pieces the screen asks for now change nothing there)
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { if (cvMap && bookOpen() && !cvCached) refitCV(); });
+  document.addEventListener('click', e => {
+    if (!cvMap || !e.target.closest) return;
+    const ex = e.target.closest('[data-ep-check], [data-ep-reset], [data-ep-redo], [data-ep-reveal]');
+    if (ex) { refitCV(ex.closest('.ep-lesson, #ep-app') || 'all'); return; }   // only that lesson changed
+    if (e.target.closest('.ep-bar button')) refitCV('changed');
+  });
+  /* the reading-settings sheet closes on a tap anywhere else, and on Esc */
+  function closePop() { const p = document.querySelector('.ep-pop:not([hidden])'); if (p) { p.hidden = true; const b = p.parentNode.querySelector('[data-ep-pop]'); if (b) b.setAttribute('aria-expanded', 'false'); } }
+  document.addEventListener('click', e => { if (!e.target.closest('.ep-pop, .ep-aa')) closePop(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
+  /* the toolbar tucks away while reading downward and comes back on the first move up; a jump (rail, page box) never hides it */
+  let barY = scrollY;
+  addEventListener('scroll', () => {
+    if (!bookOpen()) return;
+    const bar = document.querySelector('.ep-bar'); if (!bar) return;
+    const y = scrollY, dy = y - barY; if (Math.abs(dy) < 8) return; barY = y;
+    const a = document.activeElement, busy = bar.querySelector('.ep-pop:not([hidden])') || (bar.contains(a) && /^(INPUT|SELECT)$/.test(a.tagName));
+    const bp = barPrefs();
+    if (bp.hide) return;                                       // folded up on purpose: only its tab brings it back
+    if (bp.pin || busy || railHeld) { bar.classList.remove('away'); return; }
+    if (Math.abs(dy) > innerHeight * .8) { bar.classList.remove('away'); return; }
+    bar.classList.toggle('away', dy > 0 && y > 240);
+  }, { passive: true });
+  /* the line being read stays put when the page gets narrower or wider (the side menu coming in or out, a window resize):
+     the text re-wraps, and without this the same scroll position would land on a different spot, even a different page */
+  let anchor = null, anchorT = 0, widthRO = null, lastW = 0;
+  function pickAnchor() {
+    anchorT = 0;
+    if (!bookOpen()) return;
+    let el = document.elementFromPoint(Math.round(innerWidth * .4), Math.round(under() + 60));
+    el = el && el.closest('p, .ep-line, .ep-row, tr, li, h2, h3, h4, figure, .ep-sec');
+    anchor = el ? { el, top: el.getBoundingClientRect().top } : null;
+  }
+  addEventListener('scroll', () => { if (!rail) return; clearTimeout(anchorT); anchorT = setTimeout(pickAnchor, 120); }, { passive: true });
+  function watchWidth() {
+    if (widthRO) widthRO.disconnect();
+    const r = root(); if (!r || typeof ResizeObserver === 'undefined') return;
+    lastW = r.getBoundingClientRect().width;
+    widthRO = new ResizeObserver(() => {
+      const w = r.getBoundingClientRect().width; if (Math.abs(w - lastW) < 1) return; lastW = w;
+      if (anchor && anchor.el.isConnected && anchor.el.getClientRects().length) {
+        const d = anchor.el.getBoundingClientRect().top - anchor.top;
+        if (Math.abs(d) > 1) scrollTo({ top: scrollY + d, behavior: 'instant' });
+      }
+      refitCV();
+    });
+    widthRO.observe(r);
+    setTimeout(pickAnchor, 300);
+  }
+  /* the tab that hangs from the toolbar (or from the top edge when the toolbar is away): tap to fold up or bring back */
+  let barTab = null;
+  function placeTab() {
+    const bar = document.querySelector('.ep-bar'); if (!barTab || !bar) return;
+    const hid = bar.classList.contains('away'), r = bar.getBoundingClientRect();
+    barTab.style.left = Math.round(r.left + r.width / 2) + 'px';
+    barTab.style.top = hid ? '0px' : Math.max(0, Math.round(r.bottom - 1)) + 'px';
+    barTab.classList.toggle('is-hidden', hid);
+    barTab.setAttribute('aria-expanded', String(!hid));
+    barTab.setAttribute('aria-label', hid ? 'แสดงแถบเครื่องมือ' : 'ซ่อนแถบเครื่องมือ');
+  }
+  function mountTab() {
+    if (barTab) barTab.remove();
+    barTab = document.createElement('button');
+    barTab.type = 'button'; barTab.className = 'ep-bartab';
+    barTab.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>';
+    barTab.addEventListener('click', () => {
+      const bar = document.querySelector('.ep-bar'); if (!bar) return;
+      const p = barPrefs(), hid = bar.classList.contains('away');
+      closePop();
+      if (hid) { p.hide = false; bar.classList.remove('away'); barY = scrollY; } else { p.hide = true; bar.classList.add('away'); }
+      saveBar(p); sfx('tap'); placeTab(); setTimeout(placeTab, 380);
+    });
+    document.body.appendChild(barTab);
+    placeTab();
+  }
   function fillRail(book) {
     const list = [];
     lessonNos(book).forEach(n => { const sec = document.getElementById(`ep-l${n}`); if (sec) $$('.ep-folio[data-page]', sec).forEach(f => list.push([f.dataset.page, sec.id])); });
     ['ep-a1', 'ep-a2', 'ep-a3', 'ep-a4'].forEach(id => { const sec = document.getElementById(id); if (sec) $$('.ep-folio[data-page]', sec).forEach(f => list.push([f.dataset.page, id])); });
-    rail.innerHTML = list.map(([p, id]) => `<button type="button" data-ep-page="${p}" data-in="${id}" aria-label="หน้า ${p}">${p}</button>`).join('');
+    let prev = null;   // the first page of each lesson carries a small lesson numeral above it, so the column reads in chapters
+    rail.innerHTML = list.map(([p, id]) => {
+      const first = id !== prev; prev = id;
+      const m = /^ep-l(\d+)$/.exec(id), ls = !first ? '' : m ? (CN[+m[1]] || m[1]) : '附';
+      return `<button type="button" data-ep-page="${p}" data-in="${id}" aria-label="หน้า ${p}"${first ? ` class="ls" data-ls="${ls}"` : ''}>${p}</button>`;
+    }).join('');
   }
   function fillJump(book, cur) {
     const sel = root().querySelector('[data-ep-jump]'), l = typeof cur === 'number' && book.lessons[cur];
@@ -829,6 +1058,7 @@
     // the column starts under the toolbar; over the cover the toolbar is still far down
     const bar = root().querySelector('.ep-bar').getBoundingClientRect();
     // frozen while a finger is on the rail: the toolbar moves as the page jumps, and a moving rail slid out from under the finger
+    placeTab();
     if (!railHeld) rail.style.top = Math.max(8, Math.min(Math.round(bar.bottom), Math.round(under()) + 70) + 4) + 'px';
     const bs = [...rail.children];
     let on = null;
@@ -854,6 +1084,7 @@
     }
   }
   function goPage(b) {
+    if (cvTodo.size) { const sec = document.getElementById(b.dataset.in); cvNow(sec && sec.closest('.ep-lesson, #ep-app')); }
     const y = tops().pages[[...rail.children].indexOf(b)];
     if (y == null) return;
     scrollTo({ top: y, behavior: 'instant' });
@@ -865,6 +1096,11 @@
     rail.className = 'ep-pages'; rail.setAttribute('aria-label', 'ไปที่หน้าในเล่ม');
     document.body.appendChild(rail);
     document.documentElement.classList.add('ep-railed');   // the rail replaces the browser's scrollbar
+    // the lesson sizes go on before anything reads a position (the first such read laid the whole book out: 1.3 s)
+    const book = data(); if (book) fillRail(book);
+    cvCached = cvRestore();
+    if (!cvCached && !cvGuess()) fitCVSoon();
+    mountTab(); watchWidth();
     // tap a number, or slide a finger along the rail
     let last = null;
     const at = e => { const b = document.elementFromPoint(rail.getBoundingClientRect().left + rail.offsetWidth / 2, e.clientY); if (b && b.dataset.epPage && b.dataset.epPage !== last) { last = b.dataset.epPage; goPage(b); } };
@@ -905,7 +1141,7 @@
     dimUsed();
     cvMap = null;
     mountRail();
-    fitCVSoon();
+    $$('[data-ep-jump]', root()).forEach(s => s.addEventListener('touchstart', e => e.preventDefault(), { passive: false }));
     // back from the Grammar Book or a re-render: the same spot; a link to a lesson: its start
     const y = back && back.lesson === want ? back.y : pos && pos.cur === want ? pos.y : null;
     back = null;
@@ -982,7 +1218,29 @@
       } else {
         st[k] = !st[k]; r.classList.toggle(k === 'orig' ? 'show-orig' : `show-${k}`, st[k]);
         el.classList.toggle('on', st[k]); el.setAttribute('aria-pressed', st[k]);
+        const u = k === 'py' && el.querySelector('use'); if (u) u.setAttribute('href', st[k] ? '#i-eye' : '#i-eye-off');
       }
+      save(); sfx('tap'); return;
+    }
+    if ((el = q('[data-ep-theme]'))) { toggleTheme({ currentTarget: el }); return; }
+    if ((el = q('[data-ep-pin]'))) {
+      const p = barPrefs(); p.pin = !p.pin; saveBar(p);
+      el.classList.toggle('on', p.pin); el.setAttribute('aria-pressed', p.pin);
+      toast(p.pin ? 'ล็อกแถบไว้แล้ว' : 'ปลดล็อก · แถบจะหลบเองตอนอ่านลง', { icon: p.pin ? 'lock' : 'info', ms: 1800 }); sfx('tap'); return;
+    }
+    if ((el = q('[data-ep-pop]'))) {
+      const pop = el.parentNode.querySelector('.ep-pop'), open = pop.hidden;
+      pop.hidden = !open; el.setAttribute('aria-expanded', open); sfx('tap'); return;
+    }
+    if ((el = q('[data-ep-set]'))) {
+      const [k, v] = el.dataset.epSet.split(':'), st = prefs(), r = root();
+      if (k === 'tr') {
+        if (v === 'off') st.tr = false; else { st.tr = true; st.lang = v; r.dataset.lang = v; }
+        r.classList.toggle('show-tr', st.tr);
+      } else if (k === 'sz') {
+        r.classList.remove(`fs-${st.sz}`); st.sz = v; r.classList.add(`fs-${v}`);
+      }
+      [...el.parentNode.children].forEach(b => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', b === el); });
       save(); sfx('tap'); return;
     }
     if ((el = q('[data-ep-reveal]'))) { const t = document.getElementById(el.dataset.epReveal); if (t) { t.hidden = !t.hidden; el.setAttribute('aria-expanded', !t.hidden); sfx('tap'); } return; }
@@ -1051,4 +1309,44 @@
     const to = e.target.value; e.target.value = '';
     if (to) goTo(to);
   });
+
+  /* topic list: our own menu instead of the system picker (the iOS wheel/popup covers the page and looks foreign) */
+  let menu = null;
+  const closeMenu = () => { if (menu) { menu.remove(); menu = null; } };
+  function openMenu(sel) {
+    closeMenu();
+    const r = sel.getBoundingClientRect();
+    const items = [...sel.children].map(n => n.tagName === 'OPTGROUP'
+      ? `<div class="ep-mh">${esc(n.label)}</div>` + [...n.children].map(o => `<button type="button" data-to="${esc(o.value)}">${esc(o.textContent)}</button>`).join('')
+      : '').join('');
+    menu = document.createElement('div');
+    menu.className = 'ep-menu'; menu.setAttribute('role', 'menu');
+    menu.innerHTML = items;
+    document.body.appendChild(menu);
+    const w = Math.min(320, innerWidth - 16);
+    menu.style.width = w + 'px';
+    menu.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+    menu.style.top = Math.round(r.bottom + 6) + 'px';
+    menu.style.maxHeight = Math.max(160, innerHeight - r.bottom - 20) + 'px';
+    const first = menu.querySelector('button'); if (first) first.focus({ preventScroll: true });
+  }
+  const isJump = t => t && t.matches && t.matches('[data-ep-jump]');
+  /* (the touch that would open the system picker is stopped on the topic box itself, in draw(): a non-passive touch
+     listener on the whole book made every scroll wait for the page's script first) */
+  ['pointerdown', 'mousedown'].forEach(ev => bk.addEventListener(ev, e => {
+    if (!onBook() || !isJump(e.target)) return;
+    e.preventDefault();
+    menu ? closeMenu() : openMenu(e.target);
+  }, { capture: true, passive: false }));
+  bk.addEventListener('keydown', e => {
+    if (onBook() && isJump(e.target) && /^(Enter| |ArrowDown|ArrowUp)$/.test(e.key)) { e.preventDefault(); openMenu(e.target); }
+  });
+  document.addEventListener('pointerdown', e => { if (menu && !menu.contains(e.target) && !isJump(e.target)) closeMenu(); }, true);
+  document.addEventListener('keydown', e => { if (menu && e.key === 'Escape') { e.stopPropagation(); closeMenu(); } }, true);
+  document.addEventListener('click', e => {
+    const b = menu && e.target.closest && e.target.closest('.ep-menu [data-to]');
+    if (!b) return;
+    const to = b.dataset.to; closeMenu(); sfx('tap'); if (to) goTo(to);
+  });
+  window.addEventListener('hashchange', closeMenu);
 })();
