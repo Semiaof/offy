@@ -491,6 +491,9 @@ const Library = {
     if (b.vol === '21') return p.has('course:hsk4b1');
     return true;
   },
+  /** a stored cover, read from localStorage once (the SVG covers are large: reading them on every visit was part of the shelf's cost) */
+  _mem: {},
+  mem(k) { if (!(k in this._mem)) { let v = ''; try { v = localStorage.getItem(k) || ''; } catch (e) { } this._mem[k] = v; } return this._mem[k]; },
   // VOL.19 / VOL.20: the book's own printed cover on the shelf (from the pack; the SVG is cached so the shelf stays light)
   cover(b) {
     const key = b.vol === '21' ? 'hsk4b1' : b.vol === '20' ? 'enpower1' : b.vol === '19' ? 'hzread1' : '';
@@ -499,7 +502,7 @@ const Library = {
     if (key === 'hzread1') {
       // the printed cover from the pack, kept on the device as a small JPEG after the first load; no copy yet and no file → the colour card
       let src = '';
-      try { src = localStorage.getItem('offy.cover.hzread1') || ''; } catch (e) { }
+      src = this.mem('offy.cover.hzread1');
       if (!src && !this._cvh && window.OFFY_COURSE_API) {
         this._cvh = true;
         const cat = OFFY_COURSE_API.listCatalog().find(c => c.key === key);
@@ -510,7 +513,7 @@ const Library = {
             try {
               const c = document.createElement('canvas'); c.width = 360; c.height = Math.round(im.naturalHeight * 360 / im.naturalWidth);
               c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-              localStorage.setItem('offy.cover.hzread1', c.toDataURL('image/jpeg', .84));
+              localStorage.setItem('offy.cover.hzread1', c.toDataURL('image/jpeg', .84)); delete this._mem['offy.cover.hzread1'];
             } catch (e) { return; }
             if ($('#v-library').classList.contains('active')) this.show();
           };
@@ -520,13 +523,13 @@ const Library = {
       return `<span class="bk-cv"><img src="${src || 'data/course/img/hzread1/cover.jpg'}" alt="" loading="lazy" onerror="this.closest('.bk').classList.remove('bk-art');this.remove()"></span>`;
     }
     let svg = '';
-    try { svg = localStorage.getItem('offy.cover.' + key) || ''; } catch (e) { }
+    svg = this.mem('offy.cover.' + key);
     if (!svg && !this._cv && window.OFFY_COURSE_API) {
       this._cv = true;
       const cat = OFFY_COURSE_API.listCatalog().find(c => c.key === key);
       OFFY_COURSE_API.ensurePack(cat).then(d => {
         const sv = d && d.art && d.art.front_cover;
-        if (sv) { try { localStorage.setItem('offy.cover.' + key, sv.replace('preserveAspectRatio="xMidYMid meet"', 'preserveAspectRatio="xMidYMid slice"')); } catch (e) { return; } if ($('#v-library').classList.contains('active')) this.show(); }
+        if (sv) { try { localStorage.setItem('offy.cover.' + key, sv.replace('preserveAspectRatio="xMidYMid meet"', 'preserveAspectRatio="xMidYMid slice"')); delete this._mem['offy.cover.' + key]; } catch (e) { return; } if ($('#v-library').classList.contains('active')) this.show(); }
       }).catch(() => { });
     }
     return svg ? `<span class="bk-cv">${svg}</span>` : '';
@@ -546,6 +549,7 @@ const Library = {
     if (lead) lead.hidden = !ready.length;
     shelf.classList.toggle('is-empty', !ready.length);
     if (!ready.length) {
+      this._html = null;
       shelf.innerHTML = ask + `<div class="shelf-empty" role="status" aria-label="${esc(T('ชั้นหนังสือยังว่างเปล่า'))}">
         <div class="shelf-case" aria-hidden="true">
           <div class="shelf-tier"><span class="shelf-ledge"></span></div>
@@ -557,15 +561,17 @@ const Library = {
       shelf.onclick = e => { if (e.target.closest('[data-vault-import]')) Router.go('/settings'); };
       return;
     }
-    shelf.innerHTML = ask + ready.concat(soon).map((b, i) => b.id
-      ? `<a class="bk${this.cover(b) ? ' bk-art' : ''}" href="#/book/${b.id}" style="--c:${BOOK_COLOR[b.c]};--i:${i}" aria-label="${esc(b.th)}">${this.cover(b)}<span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${b.tag}</span></a>`
-      : `<button class="bk soon" data-soon style="--i:${i}" aria-label="${esc(b.th)} ${T('เร็ว ๆ นี้')}">${ic('lock', 'lk')}<span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${T('เร็ว ๆ นี้')}</span></button>`).join('');
-    shelf.insertAdjacentHTML('beforeend', HSK_SHELF.map(g => `<div class="hsk-sec" style="--c:${BOOK_COLOR[g.c]}"><h3><b>${g.hz}</b> ${esc(g.th)}</h3><div class="hsk-row">${g.lv.map((l, i) => {
+    let html = ask + ready.concat(soon).map((b, i) => { const cv = b.id ? this.cover(b) : ''; return b.id
+      ? `<a class="bk${cv ? ' bk-art' : ''}" href="#/book/${b.id}" style="--c:${BOOK_COLOR[b.c]};--i:${i}" aria-label="${esc(b.th)}">${cv}<span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${b.tag}</span></a>`
+      : `<button class="bk soon" data-soon style="--i:${i}" aria-label="${esc(b.th)} ${T('เร็ว ๆ นี้')}">${ic('lock', 'lk')}<span class="bk-vol">VOL. ${b.vol}</span><span class="bk-hz hz">${b.hz}</span><span class="bk-th">${b.th}</span><span class="bk-tag">${T('เร็ว ๆ นี้')}</span></button>`; }).join('');
+    html += HSK_SHELF.map(g => `<div class="hsk-sec" style="--c:${BOOK_COLOR[g.c]}"><h3><b>${g.hz}</b> ${esc(g.th)}</h3><div class="hsk-row">${g.lv.map((l, i) => {
       const num = /^\d/.test(l.n), big = num ? 'HSK ' + l.n : 'HSK ' + l.n, th = num ? `${T('ระดับ')} ${l.n}` : `${T('ระดับ')} ${l.n}`;
       return l.go
         ? `<a class="bk hsk-bk" href="${l.go}" style="--c:${BOOK_COLOR[g.c]};--i:${i}" aria-label="${esc(g.sys + ' ' + big)}"><span class="bk-vol">${g.sys}</span><span class="bk-hz hz">${big}</span><span class="bk-th">${th}</span><span class="bk-tag">${g.sys}</span></a>`
         : `<button class="bk hsk-bk soon" data-soon style="--i:${i}" aria-label="${esc(g.sys + ' ' + big)} ${T('เร็ว ๆ นี้')}">${ic('lock', 'lk')}<span class="bk-vol">${g.sys}</span><span class="bk-hz hz">${big}</span><span class="bk-th">${th}</span><span class="bk-tag">${T('เร็ว ๆ นี้')}</span></button>`;
-    }).join('')}</div></div>`).join(''));
+    }).join('')}</div></div>`).join('');
+    // the same shelf as last time (the usual case when coming back): keep the cards that are there; rebuilding them cost 60–170 ms a visit
+    if (html !== this._html || !shelf.querySelector('.bk')) { shelf.innerHTML = html; this._html = html; }
     shelf.onclick = e => { if (e.target.closest('[data-vault-import]')) { Router.go('/settings'); return; } if (e.target.closest('[data-soon]')) toast(`${T('เล่มนี้กำลังจัดทำเนื้อหา')}`, { icon: 'lock' }); };
   }
 };

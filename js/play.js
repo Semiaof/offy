@@ -106,12 +106,14 @@ const Game = {
 
   /* ---------- timer loop ---------- */
   loop() {
-    cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.raf); this.raf = 0;
     let last = performance.now();
     const step = now => {
+      this.raf = 0;
       const s = this.s; if (!s) return;
       const dt = Math.min(now - last, 250); last = now;
-      if (!s.paused && !s.finished && s.phase !== 'deal' && !document.hidden) {
+      const run = !s.paused && !s.finished && s.phase !== 'deal' && !document.hidden;
+      if (run) {
         s.total += dt;
         if (s.phase === 'ask') {
           s.cardMs += dt;
@@ -119,10 +121,12 @@ const Game = {
         }
       }
       this.drawTimer();
-      this.raf = requestAnimationFrame(step);
+      // nothing moves while paused, over, dealing or in the background: sleep (it ran every screen frame, 144 times a second); wake() starts it again
+      if (run && this.s === s) this.raf = requestAnimationFrame(step);
     };
     this.raf = requestAnimationFrame(step);
   },
+  wake() { const s = this.s; if (s && !s.finished && !this.raf) this.loop(); },
   drawTimer() {
     const s = this.s; if (!s) return; const chip = $('#gTimer');
     let txt, frac;
@@ -176,6 +180,7 @@ const Game = {
     }
     const card = this.cardEl(w); card.style.zIndex = 60; table.appendChild(card); s.card = card;
     s.phase = 'ask'; s.cardMs = 0; s._remFrozen = null; s.chosen = null; s.lastTick = 0; s.opts = s.answer === 'quiz' ? this.options(w) : null;
+    this.wake();
     if (card.animate) card.animate([{ transform: fromT + ' scale(.96)' }, { transform: 'translate(0px,0px) rotate(0deg) scale(1)' }], { duration: 380, easing: 'cubic-bezier(.3,1.3,.5,1)' });
     this.bindCard(card);
     this.renderAnswer(); this.updateHeader();
@@ -412,7 +417,7 @@ const Game = {
     if (v === 'restart') this.start(s.cfg);
     else if (v === 'save') this.quit(true);
     else if (v === 'quit') this.quit(false);
-    else { s.paused = false; if (hadAuto && s.phase === 'reveal') { const r = s.results[s.results.length - 1]; this.armAdvance(!!(r && r.ok)); } }
+    else { s.paused = false; this.wake(); if (hadAuto && s.phase === 'reveal') { const r = s.results[s.results.length - 1]; this.armAdvance(!!(r && r.ok)); } }
   },
   quit(save) {
     const s = this.s; if (!s) return;
@@ -866,3 +871,5 @@ const DSheet = {
     const back = Dicta.s ? Dicta.s.back : '/home'; Dicta.s = null; Router.replace(back);
   }
 };
+// back from another tab or app: the card timer was asleep (Game.loop), start it again
+document.addEventListener('visibilitychange', () => { if (!document.hidden) Game.wake(); });

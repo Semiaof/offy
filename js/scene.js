@@ -8,21 +8,31 @@ const Scene = {
   cv: null, raf: 0, last: 0, t: 0, w: 0, h: 0, d: 1, rank: 0, px: 0, tx: 0,
 
   mount(cv, rank = 0) {
-    this.cv = cv; this.rank = rank; cancelAnimationFrame(this.raf);
+    this.cv = cv; this.rank = rank; cancelAnimationFrame(this.raf); clearTimeout(this.tm); this.raf = this.tm = 0;
+    if (this.io) { this.io.disconnect(); this.io = null; }
     this.resize(); this.draw();
     if (reducedMotion()) return;
+    /* ~20 frames a second is plenty for mist, so the loop sleeps between them (it used to wake on every screen frame,
+       144 times a second, only to skip most). Out of sight (scrolled away, the tab in the background) it stops, and
+       comes back when seen again. */
+    let seen = true;
     const loop = ts => {
-      if (!cv.isConnected) return;
+      this.raf = 0;
       // another page is open (the home view is display:none): stop for good; Home.show mounts a fresh canvas when it comes back
-      if (!cv.offsetParent) { this.raf = 0; return; }
-      this.raf = requestAnimationFrame(loop);
-      if (document.hidden || ts - this.last < 50) return;     // ~20 fps is plenty for mist
-      if (cv.getBoundingClientRect().bottom < 0) return;     // scrolled out of sight: nothing to paint
+      if (!cv.isConnected || !cv.offsetParent) { if (this.io) { this.io.disconnect(); this.io = null; } return; }
+      if (document.hidden || !seen) return;                    // woken by visibilitychange / the observer
       this.last = ts; this.t = ts / 1000; this.px += (this.tx - this.px) * .06; this.draw();
+      this.tm = setTimeout(() => { this.tm = 0; this.raf = requestAnimationFrame(loop); }, 40);
     };
+    this.wake = () => { if (this.cv === cv && !this.raf && !this.tm && cv.isConnected) this.raf = requestAnimationFrame(loop); };
+    if (typeof IntersectionObserver === 'function') {
+      this.io = new IntersectionObserver(es => { seen = es[es.length - 1].isIntersecting; if (seen) this.wake(); });
+      this.io.observe(cv);
+    }
     this.raf = requestAnimationFrame(loop);
     if (!this._bound) {
       this._bound = true;
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && this.wake) this.wake(); });
       addEventListener('pointermove', e => { this.tx = (e.clientX / innerWidth - .5) * 2; }, { passive: true });
       addEventListener('resize', () => { if (this.cv && this.cv.isConnected) { this.resize(); this.draw(); } });
     }
