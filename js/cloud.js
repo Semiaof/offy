@@ -488,21 +488,43 @@ const Cloud = {
     } catch (e) { }
   },
 
-  /** 3) Link Device by 6-Character Sync Code (e.g. LM-8F4K) */
+  /** 3) Link Device by Sync Code (e.g. LM-8F4K). Typed with or without the dash, spaces or lowercase.
+   *  Only signs in to an account that already exists: a code that matches nothing is refused
+   *  (it used to become a new empty account, e.g. "LM5PLA" turned into LM-LM5PLA). */
+  normSyncCode(codeInput) {
+    let s = String(codeInput || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (s.startsWith('LM') && s.length > 4) s = s.slice(2);
+    return /^[A-Z0-9]{4,6}$/.test(s) ? `LM-${s}` : '';
+  },
+
   async loginWithSyncCode(codeInput) {
-    const code = String(codeInput || '').trim().toUpperCase();
-    if (!/^LM-[A-Z0-9]{4,6}$/.test(code) && code.length < 4) {
+    const normalized = this.normSyncCode(codeInput);
+    if (!normalized) {
       toast(L('กรุณากรอกรหัสซิงค์ให้ถูกต้อง เช่น LM-8F4K', 'Invalid Sync Code (e.g. LM-8F4K)'), { icon: 'info' });
       return false;
     }
-    const normalized = code.startsWith('LM-') ? code : `LM-${code}`;
-    let matchedUser = normalized;
 
-    // Look up in local vault or Supabase
-    try {
-      const vault = JSON.parse(localStorage.getItem(this.MOCK_CLOUD_KEY) || '{}');
-      if (vault[normalized] && vault[normalized].username) matchedUser = vault[normalized].username;
-    } catch (e) { }
+    // find the account first: Supabase, then this device's own copy
+    let matchedUser = '', online = false;
+    if (this.hasSupabase()) {
+      const cfg = this.getConfig();
+      try {
+        const res = await fetch(`${cfg.url}/rest/v1/offy_profiles?select=username&sync_code=eq.${encodeURIComponent(normalized)}&limit=1`, { headers: this.apiHeaders(cfg) });
+        if (res.ok) { online = true; const rows = await res.json(); if (rows && rows[0] && rows[0].username) matchedUser = rows[0].username; }
+      } catch (e) { }
+    }
+    if (!matchedUser) {
+      try {
+        const vault = JSON.parse(localStorage.getItem(this.MOCK_CLOUD_KEY) || '{}');
+        if (vault[normalized] && vault[normalized].username) matchedUser = vault[normalized].username;
+      } catch (e) { }
+    }
+    if (!matchedUser) {
+      toast(online || !this.hasSupabase()
+        ? L(`ไม่พบบัญชีของรหัส ${normalized} — ตรวจรหัสอีกครั้ง (ดูได้จากเครื่องเดิม: เมนูบัญชี → รหัสซิงค์ด่วน)`, `No account uses ${normalized}. Check the code on your other device.`)
+        : L('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ลองใหม่อีกครั้งเมื่อมีอินเทอร์เน็ต', 'Could not reach the server. Try again when online.'), { icon: 'info', ms: 4200 });
+      return false;
+    }
 
     this.user = {
       username: matchedUser,
@@ -513,8 +535,9 @@ const Cloud = {
       token: ''
     };
     localStorage.setItem(this.AUTH_KEY, JSON.stringify(this.user));
-    await this.pull(false);
+    await this.pull(true);
     sfx('complete');
+    toast(L(`เชื่อมบัญชี ${matchedUser} สำเร็จ`, `Linked to ${matchedUser}`), { icon: 'check', ms: 2800 });
     return true;
   },
 
@@ -627,7 +650,7 @@ const Cloud = {
         </div>
         <div class="cloud-divider"><span>${L('หรือเชื่อมอุปกรณ์ด่วนด้วยรหัสซิงค์ / QR Code', 'Or link quickly via Sync Code / QR')}</span></div>
         <div class="row" style="gap:8px">
-          <input class="input" id="clCode" placeholder="${L('กรอกรหัสซิงค์ 6 หลัก เช่น LM-8F4K', 'Enter 6-digit Sync Code e.g. LM-8F4K')}" style="text-transform:uppercase">
+          <input class="input" id="clCode" placeholder="${L('กรอกรหัสซิงค์ เช่น LM-8F4K', 'Enter Sync Code e.g. LM-8F4K')}" style="text-transform:uppercase">
           <button class="btn" data-cloud="login-code">${ic('link')}${L('เชื่อมบัญชี', 'Link')}</button>
         </div>
         <div class="row wrap" style="margin-top:8px;justify-content:space-between">

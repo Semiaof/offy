@@ -35,6 +35,8 @@ window.LimuPack = (function () {
   const DROPS_LS_KEY = 'limu.cloudDrops.v1';
   const PENDING_SS_KEY = 'limu.pendingPack';
   const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const VAULT_PATH = 'packs/offy-books.limupack', VAULT_FILE = 'offy-books.limupack';
+  const VAULT_TITLE = 'ชั้นหนังสือหลัก · 14 เล่ม', VAULT_SUB = 'VOL. 01–07 · 10–14 · 16 · 18 (ไม่รวม VOL. 15 · 17 · 19 · 20 · 21 ที่ส่งแยกด้านล่าง)';
   const IS_HTTP_LOCAL = /^https?:$/.test(location.protocol) && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
   const IS_ANY_LOCAL = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|::1|192\.168\.|10\.|100\.)/.test(location.hostname);
 
@@ -701,9 +703,9 @@ window.LimuPack = (function () {
     }
     if (onProgress) onProgress(92, 'กำลังสร้างไฟล์ .limupack...');
     const blob = buildBlob(record, record.data, entries);
-    const filename = `${record.kind === 'course' ? record.id + '_course' : record.id}.limupack`;
+    const filename = record.kind === 'vault' ? VAULT_FILE : `${record.kind === 'course' ? record.id + '_course' : record.id}.limupack`;
     return {
-      blob, filename, title: record.titleZh || record.id,
+      blob, filename, title: record.kind === 'vault' ? VAULT_TITLE : (record.titleZh || record.id),
       bytes: blob.size, mediaCount: entries.length, skippedMedia: 0, fileProtoBlocked: false
     };
   }
@@ -732,7 +734,7 @@ window.LimuPack = (function () {
 
     if (failedPaths.length > 0) {
       if (location.protocol === 'file:') {
-        throw new Error(`เปิดผ่าน file:// เบราว์เซอร์บล็อกการอ่านไฟล์เสียง/รูป (${failedPaths.length}/${paths.length} ไฟล์) — กรุณาเปิดผ่าน http://127.0.0.1:8765 เพื่อส่งออกให้ครบทั้งเสียงและรูป`);
+        throw new Error(`เปิดผ่าน file:// เบราว์เซอร์บล็อกการอ่านไฟล์เสียง/รูป (${failedPaths.length}/${paths.length} ไฟล์) — ดับเบิลคลิกไฟล์ ส่งหนังสือ.bat ในโฟลเดอร์แอป แล้วส่งจากหน้าที่เปิดขึ้นมา เพื่อส่งออกให้ครบทั้งเสียงและรูป`);
       }
       throw new Error(`โหลดไฟล์สื่อไม่สำเร็จ ${failedPaths.length}/${paths.length} ไฟล์ (เช่น ${failedPaths[0]}) — ตรวจสอบว่าเซิร์ฟเวอร์ localhost ยังเปิดอยู่หรือไม่`);
     }
@@ -760,9 +762,37 @@ window.LimuPack = (function () {
     return res;
   }
 
+  /* The main shelf (VOL. 01–07, 10–14, 16, 18, js/vault.js) is one file built by tools/build_books_pack.py.
+     On the owner's machine it is read from disk as it is; on a friend's device from the copy they imported. */
+  async function resolveVaultBlob(hasStored, onProgress, op) {
+    const fromDisk = async () => {
+      if (onProgress) onProgress(10, 'กำลังอ่านไฟล์ชั้นหนังสือ...');
+      let res;
+      try { res = await fetch(VAULT_PATH, { cache: 'no-cache' }); } catch (e) { res = null; }
+      checkAborted(op);
+      if (!res || !res.ok) return null;
+      const blob = await res.blob();
+      const head = await blob.slice(0, 8).arrayBuffer();
+      if (blob.size < 16 || String.fromCharCode(...new Uint8Array(head)) !== MAGIC) return null;
+      if (onProgress) onProgress(100, 'พร้อมส่ง');
+      return { blob, filename: VAULT_FILE, title: VAULT_TITLE, bytes: blob.size, mediaCount: 0, skippedMedia: 0, fileProtoBlocked: false };
+    };
+    const local = typeof Vault !== 'undefined' && Vault.LOCAL;
+    if (local && location.protocol !== 'file:') { const r = await fromDisk(); if (r) return r; }
+    if (hasStored) {
+      const r = await buildStoredBlob('vault', 'books', onProgress);
+      return { ...r, filename: VAULT_FILE, title: VAULT_TITLE };
+    }
+    if (location.protocol === 'file:') {
+      throw new Error('เปิดแอปผ่าน file:// เบราว์เซอร์ไม่ให้อ่านไฟล์ชั้นหนังสือ — ดับเบิลคลิกไฟล์ ส่งหนังสือ.bat ในโฟลเดอร์แอป แล้วส่งจากหน้าที่เปิดขึ้นมา หรือส่งไฟล์ packs/offy-books.limupack ให้เพื่อนโดยตรง');
+    }
+    throw new Error('ไม่พบไฟล์ชั้นหนังสือ (packs/offy-books.limupack) — สร้างด้วย python tools/build_books_pack.py แล้วลองใหม่');
+  }
+
   async function resolvePackBlob(kind, id, onProgress, op) {
     const stored = await list(kind);
     const hasStored = stored.some(x => x.id === id);
+    if (kind === 'vault') return resolveVaultBlob(hasStored, onProgress, op);
 
     // On http://127.0.0.1 / localhost, prefer fresh local disk sources so newly updated books ALWAYS export fresh!
     const tryLocalFirst = async () => {
@@ -771,7 +801,7 @@ window.LimuPack = (function () {
         const cat = api && api.listCatalog().find(c => c.key === id);
         if (!cat || !cat.src) return null;
         if (onProgress) onProgress(8, `กำลังโหลดข้อมูลล่าสุด ${cat.zh}...`);
-        if (IS_HTTP_LOCAL && window.OFFY_COURSE && window.OFFY_COURSE[cat.key]) delete window.OFFY_COURSE[cat.key];
+        // (the data already loaded is used as it is: dropping it to reload never worked, the script loader runs each file once, so the export failed with 'cannot load')
         const data = await api.ensurePack(cat);
         if (!data) throw new Error('ไม่สามารถโหลดเนื้อหาหนังสือเรียนชุดนี้ได้');
         const meta = {
@@ -793,7 +823,7 @@ window.LimuPack = (function () {
         const cat = api && api.listCatalog().find(c => c.id === id);
         if (!cat || !cat.src || !cat.localReady) return null;
         if (onProgress) onProgress(8, `กำลังโหลดข้อมูลล่าสุด ${cat.zh}...`);
-        if (IS_HTTP_LOCAL && window.OFFY_EXAM && window.OFFY_EXAM[cat.id]) delete window.OFFY_EXAM[cat.id];
+        // (as above: the loaded data is used as it is)
         const data = await api.ensurePack(id);
         if (!data) throw new Error('ไม่สามารถโหลดข้อมูลชุดข้อสอบนี้ได้');
         const meta = {
@@ -1454,6 +1484,15 @@ create policy "limu_packs_rw" on storage.objects
       });
     });
 
+    // the main shelf: on the owner's machine (files on disk) or once its pack was imported here
+    const vSt = storedMap.get('vault:books');
+    if (vSt || (typeof Vault !== 'undefined' && Vault.LOCAL)) {
+      items.push({
+        kind: 'vault', id: 'books', title: VAULT_TITLE, sub: VAULT_SUB,
+        source: vSt ? 'idb' : 'local', bytes: vSt ? vSt.totalBytes : 0, href: '#/library'
+      });
+    }
+
     const eApi = window.OFFY_EXAM_API;
     const eList = eApi && typeof eApi.listCatalog === 'function' ? eApi.listCatalog() : [];
     eList.forEach(c => {
@@ -1713,8 +1752,9 @@ create policy "limu_packs_rw" on storage.objects
     const { items, allStored } = gated ? { items: [], allStored: [] } : await getAllReadyDescriptors();
     const courseItems = items.filter(x => x.kind === 'course');
     const examItems = items.filter(x => x.kind === 'exam');
-    const totalBytes = allStored.reduce((s, p) => s + (p.totalBytes || 0), 0);
-    const totalReady = courseItems.length + examItems.length;
+    const vaultItems = items.filter(x => x.kind === 'vault');
+    const totalBytes = allStored.filter(p => p.kind !== 'vault').reduce((s, p) => s + (p.totalBytes || 0), 0);   // (the shelf file shows its own size)
+    const totalReady = courseItems.length + examItems.length + vaultItems.length;
     const nativeShare = canShareFiles();
     const recentDrops = gated ? [] : loadRecentDrops();
 
@@ -1732,7 +1772,7 @@ create policy "limu_packs_rw" on storage.objects
           ${nativeShare ? `<button type="button" class="btn sm" data-pk-act="share:${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="แชร์ไฟล์ผ่าน AirDrop / LINE">${pkSvg('share')} แชร์</button>` : ''}
           <button type="button" class="btn sm" data-pk-act="dl:${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="บันทึกเป็นไฟล์ .limupack">${icH('down')} ไฟล์</button>
           ${item.href ? `<a class="btn sm" href="${escH(item.href)}">${icH('book')} เปิด</a>` : `<span class="btn sm" aria-disabled="true" style="opacity:.6;pointer-events:none" title="แอปเวอร์ชันนี้ยังไม่รู้จักหนังสือเล่มนี้ — รีเฟรช/อัปเดตแอปก่อน">ต้องอัปเดตแอป</span>`}
-          ${item.source === 'idb' ? `<button type="button" class="btn sm danger" data-pk-del="${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="ลบแพ็กออกจากเครื่องนี้">${icH('trash')}</button>` : ''}
+          ${item.source === 'idb' && item.kind !== 'vault' ? `<button type="button" class="btn sm danger" data-pk-del="${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="ลบแพ็กออกจากเครื่องนี้">${icH('trash')}</button>` : ''}
         </div>
       </div>`;
     };
@@ -1743,7 +1783,7 @@ create policy "limu_packs_rw" on storage.objects
       : 0;
 
     const fileProtoWarn = (!gated && location.protocol === 'file:' && items.some(x => x.source === 'local'))
-      ? `<div class="pk-note">${icH('info')} <span>เปิดผ่านไฟล์ในเครื่อง (file://) — แพ็กที่นำเข้าไว้ในเครื่องส่งพร้อมเสียงได้ทันที ส่วนหนังสือแบบ Local หากต้องการรวมเสียง MP3 ครบชุดให้เปิดผ่าน <code>http://127.0.0.1:8765</code></span></div>`
+      ? `<div class="pk-note">${icH('info')} <span>เปิดผ่านไฟล์ในเครื่อง (file://) — แพ็กที่นำเข้าไว้ในเครื่องส่งพร้อมเสียงได้ทันที ส่วนหนังสือแบบ Local หากต้องการรวมเสียง MP3 ครบชุดให้ดับเบิลคลิกไฟล์ <b>ส่งหนังสือ.bat</b> ในโฟลเดอร์แอป แล้วส่งจากหน้าที่เปิดขึ้นมา</span></div>`
       : '';
 
     card.innerHTML = `<div class="pk-hub">
@@ -1787,7 +1827,7 @@ create policy "limu_packs_rw" on storage.objects
         <div class="pk-bundle">
           <div class="pk-bundle-l">
             <b>${pkSvg('pkg')} ส่งทั้งหมดพร้อมกันในครั้งเดียว (${totalReady} ชุด)</b>
-            <small>รวมหนังสือเรียน + ข้อสอบทุกชุดเป็นก้อนเดียว ฝั่งรับกดติดตั้งทีเดียวจบครบทุกเล่ม</small>
+            <small>รวมชั้นหนังสือหลัก + หนังสือเรียน + ข้อสอบทุกชุดเป็นก้อนเดียว ฝั่งรับกดติดตั้งทีเดียวจบครบทุกเล่ม</small>
           </div>
           <div class="pk-bundle-r">
             <button type="button" class="btn sm primary" data-pk-act="cloud:bundle:all"${hubBusy ? ' disabled' : ''}>${pkSvg('qr')} สร้างรหัส/QR รวมทุกเล่ม</button>
@@ -1823,6 +1863,14 @@ create policy "limu_packs_rw" on storage.objects
       ` : ''}
 
       ${!gated ? `
+        ${vaultItems.length ? `<div class="pk-sec">
+          <div class="pk-sec-h">
+            <b>${icH('books')} ชั้นหนังสือหลัก (VOL. 01–18)</b>
+            <span>14 เล่มในไฟล์เดียว</span>
+          </div>
+          <div class="pk-list">${vaultItems.map(rowTpl).join('')}</div>
+        </div>` : ''}
+
         <div class="pk-sec">
           <div class="pk-sec-h">
             <b>${icH('books')} หนังสือเรียน HSK (VOL. 15 · 新HSK教程)</b>

@@ -36,7 +36,7 @@
     (L.texts || []).forEach(t => {
       (t.paras || []).forEach(page);
       [...(t.vocab || []), ...(t.spec || [])].forEach(w => { const c = { ...w }; out.push(c); waiting.push(c); page(w); });
-      (t.grammar || []).forEach(page);
+      (Array.isArray(t.grammar) ? t.grammar : []).forEach(page);   // (one lesson keeps grammar as an object)
     });
     return out;
   }
