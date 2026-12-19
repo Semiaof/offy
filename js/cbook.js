@@ -17,13 +17,14 @@
     { key: 'hsk2',  lv: '2',  title: 'HSK 2',  sub: '15 บท',  zh: '新HSK教程 2',  en: 'New HSK Course 2',  color: '#c98212', lessons: 15, audio: 'ครบ 15 บท (ในเครื่อง)', src: null },
     { key: 'hsk3',  lv: '3',  title: 'HSK 3',  sub: '18 บท',  zh: '新HSK教程 3',  en: 'New HSK Course 3',  color: '#e6511e', lessons: 18, audio: 'ครบ 18 บท · 144 ไฟล์',  src: 'data/course/hsk3.js?v=2.0.0' },
     { key: 'hsk4a', lv: '4a', title: 'HSK 4上', sub: '10 บท',  zh: '新HSK教程 4上', en: 'New HSK Course 4A', color: '#1f5fa8', lessons: 10, audio: 'ครบ บท 1–10 · 80 ไฟล์', src: null },
-    { key: 'hsk4b', lv: '4b', title: 'HSK 4下', sub: '10 บท',  zh: '新HSK教程 4下', en: 'New HSK Course 4B', color: '#23804e', lessons: 10, audio: 'ครบ บท 11–20 · 80 ไฟล์', src: 'data/course/hsk4b.js?v=1.5.0', whole: true },
+    { key: 'hsk4b', lv: '4b', shareNote: 'ไฟล์นี้เปิดได้ทั้ง VOL. 15 (แท็บ 4下) และ VOL. 21', title: 'HSK 4下', sub: '10 บท',  zh: '新HSK教程 4下', en: 'New HSK Course 4B', color: '#23804e', lessons: 10, audio: 'ครบ บท 11–20 · 80 ไฟล์', src: 'data/course/hsk4b.js?v=1.5.0', whole: true },
     // ext: shares the course pack system but has its own book (VOL. 19, js/hzread.js), so it gets no tab here
     { key: 'hzread1', lv: 'hz1', ext: true, title: 'VOL. 19', sub: '10 บท', zh: '汉字与阅读（上）', en: 'Chinese Characters & Reading 1', color: '#9b6428', lessons: 10, audio: 'ไม่มีไฟล์เสียง', src: 'data/course/hzread1.js?v=2.3.1', href: '#/book/hzread',
       meta: { titleTh: 'หนังสือเรียน 汉字与阅读 (上)', level: 'HSK 3–4', badge: '汉字与阅读', tags: ['汉字与阅读', 'บท 1'] } },
     { key: 'enpower1', lv: 'ep1', ext: true, title: 'VOL. 20', sub: '14 บท', zh: '能源电力专业汉语（基础篇）', en: 'Chinese for Energy & Power (Foundation)', color: '#1567b0', lessons: 14, audio: 'ไม่มีไฟล์เสียง', src: 'data/course/enpower1.js?v=2.9.3', href: '#/book/enpower',
       meta: { titleTh: 'หนังสือเรียน 能源电力专业汉语 (พลังงานและไฟฟ้า)', level: 'HSK 3+', badge: '能源电力', tags: ['能源电力', 'บท 1'] } },
-    { key: 'hsk4b1', lv: 'h4b', ext: true, title: 'VOL. 21', sub: '10 บท', zh: '新HSK教程 4下', en: 'New HSK Course 4B', color: '#23804e', lessons: 10, audio: 'เสียงสำนักพิมพ์ ครบ บท 11–20', src: 'data/course/hsk4b1.js?v=0.1.0', href: '#/book/course/4b',
+    { key: 'hsk4b1', lv: 'h4b', ext: true, old: true,   // old: the lesson-11 prototype; VOL. 21 reads 'hsk4b' now, so this one is never offered for sending
+      title: 'VOL. 21', sub: '10 บท', zh: '新HSK教程 4下', en: 'New HSK Course 4B', color: '#23804e', lessons: 10, audio: 'เสียงสำนักพิมพ์ ครบ บท 11–20', src: 'data/course/hsk4b1.js?v=0.1.0', href: '#/book/course/4b',
       meta: { titleTh: 'หนังสือเรียน 新HSK教程 4下', level: 'HSK 3.0 · 4', badge: '新HSK教程4下', tags: ['新HSK教程', 'บท 11–20'] } }
   ];
 

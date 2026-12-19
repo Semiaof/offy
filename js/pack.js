@@ -1468,10 +1468,14 @@ create policy "limu_packs_rw" on storage.objects
     const cList = cApi && typeof cApi.listCatalog === 'function' ? cApi.listCatalog() : [];
     cList.forEach(c => {
       const st = storedMap.get(`course:${c.key}`);
+      if (c.old) {   // an old prototype pack: never offered; if one was received, say so (it can be deleted)
+        if (st) items.push({ kind: 'course', id: c.key, title: `${c.zh} · ต้นแบบเก่า`, sub: 'ไฟล์ทดลองเก่า มีแค่บท 11 — เล่มจริงคือ "新HSK教程 4下 · HSK 4下" ลบอันนี้ได้เลย', source: 'idb', bytes: st.totalBytes || 0, href: '', old: true });
+        return;
+      }
       if (st || c.ready) {
         items.push({
           kind: 'course', id: c.key, title: `${c.zh} · ${c.title}`,
-          sub: `${c.sub} · ${c.audio}`, source: st ? 'idb' : 'local',
+          sub: `${c.shareNote ? c.shareNote + ' · ' : ''}${c.sub} · ${c.audio}`, source: st ? 'idb' : 'local',
           bytes: st ? st.totalBytes : 0, href: c.href || `#/book/course/${c.lv}`
         });
       }
@@ -1518,7 +1522,7 @@ create policy "limu_packs_rw" on storage.objects
 
   /* Build 1-file bundle containing ALL ready course + exam packs */
   async function buildAllBundleBlob(onProgress, op) {
-    const { items } = await getAllReadyDescriptors();
+    const items = (await getAllReadyDescriptors()).items.filter(x => !x.old);   // (an old prototype pack is never sent)
     if (!items.length) throw new Error('ยังไม่มีแพ็กหนังสือหรือข้อสอบในเครื่องสำหรับรวมไฟล์');
     const blobs = [];
     for (let i = 0; i < items.length; i++) {
@@ -1754,7 +1758,7 @@ create policy "limu_packs_rw" on storage.objects
     const examItems = items.filter(x => x.kind === 'exam');
     const vaultItems = items.filter(x => x.kind === 'vault');
     const totalBytes = allStored.filter(p => p.kind !== 'vault').reduce((s, p) => s + (p.totalBytes || 0), 0);   // (the shelf file shows its own size)
-    const totalReady = courseItems.length + examItems.length + vaultItems.length;
+    const totalReady = courseItems.filter(x => !x.old).length + examItems.length + vaultItems.length;
     const nativeShare = canShareFiles();
     const recentDrops = gated ? [] : loadRecentDrops();
 
@@ -1768,10 +1772,11 @@ create policy "limu_packs_rw" on storage.objects
           <small>${escH(item.sub)}</small>
         </div>
         <div class="pk-item-r">
+          ${item.old ? '' : `
           <button type="button" class="btn sm primary" data-pk-act="cloud:${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="อัปขึ้นคลังส่วนตัวแล้วรับรหัส 6 หลัก + QR Code">${pkSvg('qr')} ส่งด้วยรหัส/QR</button>
           ${nativeShare ? `<button type="button" class="btn sm" data-pk-act="share:${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="แชร์ไฟล์ผ่าน AirDrop / LINE">${pkSvg('share')} แชร์</button>` : ''}
           <button type="button" class="btn sm" data-pk-act="dl:${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="บันทึกเป็นไฟล์ .limupack">${icH('down')} ไฟล์</button>
-          ${item.href ? `<a class="btn sm" href="${escH(item.href)}">${icH('book')} เปิด</a>` : `<span class="btn sm" aria-disabled="true" style="opacity:.6;pointer-events:none" title="แอปเวอร์ชันนี้ยังไม่รู้จักหนังสือเล่มนี้ — รีเฟรช/อัปเดตแอปก่อน">ต้องอัปเดตแอป</span>`}
+          ${item.href ? `<a class="btn sm" href="${escH(item.href)}">${icH('book')} เปิด</a>` : `<span class="btn sm" aria-disabled="true" style="opacity:.6;pointer-events:none" title="แอปเวอร์ชันนี้ยังไม่รู้จักหนังสือเล่มนี้ — รีเฟรช/อัปเดตแอปก่อน">ต้องอัปเดตแอป</span>`}`}
           ${item.source === 'idb' && item.kind !== 'vault' ? `<button type="button" class="btn sm danger" data-pk-del="${item.kind}:${escH(item.id)}"${hubBusy ? ' disabled' : ''} title="ลบแพ็กออกจากเครื่องนี้">${icH('trash')}</button>` : ''}
         </div>
       </div>`;
@@ -1874,7 +1879,7 @@ create policy "limu_packs_rw" on storage.objects
         <div class="pk-sec">
           <div class="pk-sec-h">
             <b>${icH('books')} หนังสือเรียน HSK (VOL. 15 · 新HSK教程)</b>
-            <span>${courseItems.length} เล่มพร้อมส่ง</span>
+            <span>${courseItems.filter(x => !x.old).length} เล่มพร้อมส่ง</span>
           </div>
           ${courseItems.length
             ? `<div class="pk-list">${courseItems.map(rowTpl).join('')}</div>`

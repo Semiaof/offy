@@ -545,12 +545,21 @@
     const saved = drawings();
     $$('[data-hz-pad]', root).forEach(cv => {
       const id = cv.dataset.hzPad, lno = +cv.closest('[data-hz-lesson]').dataset.hzLesson;
-      let line = null;
+      let line = null, who = null;
       cv._strokes = saved[`L${lno}:${id}`] || [];
       const at = e => { const r = cv.getBoundingClientRect(); return [+((e.clientX - r.left) / r.width).toFixed(4), +((e.clientY - r.top) / r.height).toFixed(4)]; };
-      cv.onpointerdown = e => { line = at(e); cv._strokes.push(line); cv.setPointerCapture(e.pointerId); paint(cv); };
-      cv.onpointermove = e => { if (!line) return; line.push(...at(e)); paint(cv); };
-      cv.onpointerup = cv.onpointercancel = () => { if (line) { curLesson = lno; keepDrawing(id, cv._strokes); } line = null; };
+      cv.onpointerdown = e => {
+        if (line || e.button > 0) return;   // already drawing with another finger / pen
+        e.preventDefault(); who = e.pointerId; line = at(e); cv._strokes.push(line);
+        try { cv.setPointerCapture(e.pointerId); } catch (x) { } paint(cv);
+      };
+      cv.onpointermove = e => {
+        if (!line || e.pointerId !== who) return;
+        const ps = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+        (ps.length ? ps : [e]).forEach(p => line.push(...at(p)));
+        paint(cv);
+      };
+      cv.onpointerup = cv.onpointercancel = e => { if (!line || e.pointerId !== who) return; curLesson = lno; keepDrawing(id, cv._strokes); line = null; who = null; };
       cv._reset = () => { curLesson = lno; cv._strokes = []; keepDrawing(id, []); paint(cv); };
       resizer.observe(cv);
     });
@@ -675,14 +684,14 @@
   }
   $('#bkBody').addEventListener('pointerdown', e => {
     const c = onBook() && e.target.closest('[data-hz-chip]');
-    if (!c || e.button) return;
+    if (!c || e.button || (drag && drag.id !== e.pointerId)) return;
     endDrag();
     justDragged = false;
-    drag = { el: c, x: e.clientX, y: e.clientY, word: c.dataset.hzChip };
+    drag = { el: c, x: e.clientX, y: e.clientY, word: c.dataset.hzChip, id: e.pointerId };
     try { c.setPointerCapture(e.pointerId); } catch (err) { }
   });
   $('#bkBody').addEventListener('pointermove', e => {
-    if (!drag) return;
+    if (!drag || e.pointerId !== drag.id) return;
     if (!drag.ghost) {
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
       setPicked(null);
@@ -697,7 +706,7 @@
     if (drag.over !== t) { if (drag.over) drag.over.classList.remove('hzr-over'); if (t) t.classList.add('hzr-over'); drag.over = t; }
   });
   $('#bkBody').addEventListener('pointerup', e => {
-    if (!drag) return;
+    if (!drag || e.pointerId !== drag.id) return;
     if (drag.ghost) {
       const t = under(e);
       if (t) place(t, drag.word);
@@ -757,9 +766,27 @@
     document.documentElement.classList.add('hzr-railed');
     let last = null;
     const at = e => { const b = document.elementFromPoint(rail.getBoundingClientRect().left + rail.offsetWidth / 2, e.clientY); if (b && b.dataset.hzRailI && b.dataset.hzRailI !== last) { last = b.dataset.hzRailI; goRail(b); } };
-    rail.addEventListener('pointerdown', e => { railHeld = true; last = null; try { rail.setPointerCapture(e.pointerId); } catch (x) { } at(e); e.preventDefault(); });
-    rail.addEventListener('pointermove', e => { if (railHeld) at(e); });
-    ['pointerup', 'pointercancel'].forEach(t => rail.addEventListener(t, () => { railHeld = false; }));
+    /* mouse / pen: press and slide. A finger: a tap jumps when it lifts, sliding needs a short hold first, so a thumb that
+       brushes the edge while scrolling the page (or lifts mid-swipe) no longer throws the reader to another page */
+    let hold = 0, x0 = 0, y0 = 0, finger = false;
+    const startScrub = e => { railHeld = true; last = null; at(e); };
+    rail.addEventListener('pointerdown', e => {
+      e.preventDefault(); try { rail.setPointerCapture(e.pointerId); } catch (x) { }
+      finger = e.pointerType === 'touch'; x0 = e.clientX; y0 = e.clientY; clearTimeout(hold); hold = 0;
+      if (!finger) { startScrub(e); return; }
+      hold = setTimeout(() => { hold = 0; startScrub({ clientY: y0 }); }, 260);
+    });
+    rail.addEventListener('pointermove', e => {
+      if (railHeld) { at(e); return; }
+      if (hold && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) { clearTimeout(hold); hold = -1; }   // moved before the hold: a brush, not a press
+    });
+    rail.addEventListener('pointerup', e => {
+      const tap = finger && hold > 0;
+      clearTimeout(hold); hold = 0;
+      if (tap) { last = null; at(e); }
+      railHeld = false;
+    });
+    rail.addEventListener('pointercancel', () => { clearTimeout(hold); hold = 0; railHeld = false; });
     rail.addEventListener('click', e => { if (e.detail) return; const b = e.target.closest('[data-hz-rail-i]'); if (b) goRail(b); });
   }
   function goRail(b) { const m = railMarks[+b.dataset.hzRailI]; if (m) goTo(m.el); }

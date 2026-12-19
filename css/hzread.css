@@ -205,7 +205,7 @@
 .hzr-nine { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 20px; margin: 10px 0 6px; }
 .hzr-nine b { font-family: var(--song); font-weight: 400; }
 .hzr-pad { position: relative; border-bottom: 1px solid var(--line); }
-.hzr-pad canvas { display: block; width: 100%; height: 150px; color: var(--ink); touch-action: none; cursor: crosshair; }
+.hzr-pad canvas { display: block; width: 100%; height: 150px; color: var(--ink); touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .hzr-pad-clear { position: absolute; right: 2px; top: 2px; font-size: 12px; border: 0; background: none; color: var(--soft); cursor: pointer; }
 .hzr-draws { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; }
 .hzr-draw { text-align: center; }
@@ -531,3 +531,6 @@ html.hzr-railed::-webkit-scrollbar, html.hzr-railed body::-webkit-scrollbar { di
 .tg-go small { font-size: 12.5px; color: var(--muted, #888); line-height: 1.45; }
 .tg-hsk { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 10px; }
 .tg-hsk a { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--hsk3, #1e7ca6); color: #fff; text-decoration: none; }
+
+/* touch: no double-tap zoom or tap delay on the book (a quick second tap on an answer used to zoom the page instead) */
+.hzr { touch-action: manipulation; }

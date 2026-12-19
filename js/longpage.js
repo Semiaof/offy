@@ -41,8 +41,12 @@ const LongPage = (() => {
     const idx = new Map(chunks.map((c, i) => [c, i]));
     // how much is in each chunk: the guess for its height until it is measured
     const feat = chunks.map(c => [c.textContent.length, c.getElementsByTagName('img').length, c.getElementsByTagName('*').length]);
-    let key = '', H = [], known = [], saveT = 0, job = 0, lastScroll = 0, dead = false, calAt = 0;
-    const sig = () => `${id}|${chunks.length}|${Math.round(root.clientWidth)}|${root.className}|${root.dataset.tr || ''}`;
+    let key = '', H = [], known = [], saveT = 0, job = 0, lastScroll = 0, dead = false, calAt = 0, fingerDown = false;
+    const flinging = () => fingerDown || performance.now() - lastScroll < 160;
+    /* classes that only colour things (a word being carried: 'picking') are not reading settings: switching the key for them
+       threw every height back to a guess, so the page jumped under the finger on each tap or drag of a word */
+    const cls = () => [...root.classList].filter(c => !/^(picking|lpg-)/.test(c)).sort().join(' ');
+    const sig = () => `${id}|${chunks.length}|${Math.round(root.clientWidth)}|${cls()}|${root.dataset.tr || ''}`;
 
     function save() {
       saveT = 0;
@@ -58,7 +62,7 @@ const LongPage = (() => {
     function setMany(list) {
       const hold = steady();
       let shift = 0;
-      if (!hold && !ANCHORS) for (const [i, h] of list) { const r = chunks[i].getBoundingClientRect(); if (r.bottom <= 0) shift += h - (H[i] || 0); }
+      if (!hold && !ANCHORS && !flinging()) for (const [i, h] of list) { const r = chunks[i].getBoundingClientRect(); if (r.bottom <= 0) shift += h - (H[i] || 0); }
       for (const [i, h] of list) setH(i, h);
       if (hold) keepMark(); else if (shift) scrollTo({ top: scrollY + shift, behavior: 'instant' });
     }
@@ -129,7 +133,7 @@ const LongPage = (() => {
         const d = h - (H[i] || 0);
         if (Math.abs(d) < 0.5) continue;
         known[i] = true; setH(i, h); saveSoon();
-        if (!hold && !ANCHORS) { const r = en.target.getBoundingClientRect(); if (r.bottom - d <= 0) shift += d; }
+        if (!hold && !ANCHORS && !flinging()) { const r = en.target.getBoundingClientRect(); if (r.bottom - d <= 0) shift += d; }
       }
       if (hold) keepMark(); else if (shift) scrollTo({ top: scrollY + shift, behavior: 'instant' });
       schedule();
@@ -145,13 +149,19 @@ const LongPage = (() => {
       }
     });
     rootRO.observe(root);
-    const mo = new MutationObserver(() => { if (!dead) { if (mark) hold(); useKey(); if (steady()) keepMark(); } });
+    let lastCls = cls() + '|' + (root.dataset.tr || '');
+    const mo = new MutationObserver(() => {
+      if (dead) return;
+      const now = cls() + '|' + (root.dataset.tr || ''); if (now === lastCls) return; lastCls = now;
+      if (mark) hold(); useKey(); if (steady()) keepMark();
+    });
     mo.observe(root, { attributes: true, attributeFilter: ['class', 'data-tr'] });
     /* is the reader scrolling? Only a scroll that follows a hand on the page counts (a fling goes on after the finger lifts):
        the browser's own scroll corrections when a chunk above changes height are not the reader */
     let lastInput = -1e9;
     let lastMove = -1e9;   // a hand that scrolls (not a tap on a button)
     const onInput = e => {
+      if (e.type === 'touchstart') fingerDown = true; else if (e.type === 'touchend' || e.type === 'touchcancel') fingerDown = e.touches && e.touches.length > 0;
       lastInput = lastScroll = performance.now();
       if (/^(wheel|touchmove|keydown)$/.test(e.type)) lastMove = lastInput;
       // a press (on a setting, an answer button…) may change the page next: hold on to what is on screen right now
@@ -163,7 +173,7 @@ const LongPage = (() => {
       warmSoon();
       if (root.clientWidth === lastW && (!holding() || t - lastMove < 300)) { clearTimeout(markT); markT = setTimeout(pickMark, 150); }   // (the scrolls that follow a width or setting change do not move the mark)
     };
-    const INPUTS = ['wheel', 'touchstart', 'touchmove', 'touchend', 'keydown', 'pointerdown'];
+    const INPUTS = ['wheel', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'keydown', 'pointerdown'];
     INPUTS.forEach(t => addEventListener(t, onInput, { passive: true, capture: true }));
     addEventListener('scroll', onScroll, { passive: true });
 
