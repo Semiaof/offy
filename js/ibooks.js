@@ -22,7 +22,7 @@
     six: { hz: '六书', app: 'hanzi', ch: [
       { h: '#explore/liushu', t: 'ศาสตร์ 六书' }, { data: 'six', t: 'สถิติในอักษร HSK' }] },
     radicals: { hz: '部首查字', app: 'hanzi', ch: [
-      { h: '#explore/radicals', t: 'หมวดนำ 214' }, { h: '#search', t: 'ค้นหาอักษร' }, { data: 'radicals', t: 'ชื่อราก 4 ภาษา' }] }
+      { mount: 'radbook', t: 'รากศัพท์จีน 216' }, { mount: 'radsearch', t: 'ค้นหาอักษร' }, { data: 'radicals', t: 'ชื่อราก 4 ภาษา' }] }
   };
   const BOOKS_OLD_PY = () => (window.OFFY_BOOKS && window.OFFY_BOOKS.py) || [];   // the earlier VOL 01 pages (data/books.js)
 
@@ -37,7 +37,15 @@
   const spine = id => { const b = SHELF.find(x => x.id === id); return b ? BOOK_COLOR[b.c] : '#2c8259'; };
   const data = key => window.OFFY_BOOKS5 && window.OFFY_BOOKS5[key];
   const chapter = id => IB[id].ch[st.cur[id] || 0];
-  const MOUNTS = { tree: () => window.OffyTree || (typeof OffyTree !== 'undefined' && OffyTree), digi: () => typeof OffyDigi !== 'undefined' && OffyDigi };
+  const MOUNTS = {
+    tree: () => window.OffyTree || (typeof OffyTree !== 'undefined' && OffyTree),
+    digi: () => typeof OffyDigi !== 'undefined' && OffyDigi,
+    radbook: () => window.OffyRadBook || (typeof OffyRadBook !== 'undefined' && OffyRadBook),
+    radsearch: () => (window.OffyRadBook && OffyRadBook.search) || null
+  };
+  const unmountAll = () => {
+    if (window.OffyRadBook && OffyRadBook.unmount) OffyRadBook.unmount();
+  };
   const isPages = c => !!(c.pages || c.data || c.mount);
   const pagesOf = c => c.mount ? ['<div class="tr-root" id="mountRoot"></div>'] : c.pages ? c.pages() : (data(c.data) || {}).pages || [`<p class="muted b5-loading">${T('กำลังโหลดเนื้อหา…')}</p>`];
   const labelsOf = c => c.mount ? ['1'] : c.labels || (data(c.data) || {}).labels || ['1'];
@@ -93,7 +101,7 @@
   /* ---------- Book hooks ---------- */
   const show = Book.show, render = Book.render;
   Book.show = function (id) {
-    if (!IB[id]) { view.classList.remove('ib', 'ib-app', 'ib-wide'); post({ type: 'offy-stop' }); return show.call(this, id); }
+    if (!IB[id]) { unmountAll(); view.classList.remove('ib', 'ib-app', 'ib-wide'); post({ type: 'offy-stop' }); return show.call(this, id); }
     this.pos[id] = 0;
     const r = show.call(this, id);
     showChapter(id, true);
@@ -104,7 +112,8 @@
     if (IB[this.id]) {
       const c = chapter(this.id), pg = $('.pager');
       if (pg && (!isPages(c) || c.mount)) pg.hidden = true;
-      const m = c.mount && MOUNTS[c.mount] && MOUNTS[c.mount]();                          // js/digi.js · js/tree.js
+      if (c.mount !== 'radbook' && c.mount !== 'radsearch') unmountAll();
+      const m = c.mount && MOUNTS[c.mount] && MOUNTS[c.mount]();                          // js/digi.js · js/tree.js · js/radbook.js
       if (m) m.mount($('#mountRoot'));
     }
     return r;

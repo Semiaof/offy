@@ -22,10 +22,10 @@ OUT = os.path.join(ROOT, 'packs', 'offy-books.limupack')
 
 # files and folders that make up the books (paths relative to the app folder)
 VAULT = [
-    'data/books.js', 'data/books5.js', 'data/exambook.js', 'data/hskspec.js', 'data/synonyms.js',
+    'data/books.js', 'data/books5.js', 'data/exambook.js', 'data/hskspec.js', 'data/synonyms.js', 'data/radicals_zh.js',
     'data/grammar/',
     'books/',
-    'js/refbooks.js', 'js/timebook.js', 'js/numbook.js',
+    'js/refbooks.js', 'js/timebook.js', 'js/numbook.js', 'js/radbook.js',
 ]
 MIME = {
     '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8',

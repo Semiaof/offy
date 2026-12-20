@@ -16,7 +16,9 @@ data/books5.js
 data/exambook.js
 data/hskspec.js
 data/synonyms.js
+data/radicals_zh.js
 data/grammar/
 js/refbooks.js
 js/timebook.js
 js/numbook.js
+js/radbook.js
