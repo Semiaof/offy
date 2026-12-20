@@ -484,11 +484,11 @@ const Library = {
     if (typeof Vault === 'undefined' || Vault.LOCAL) return true;
     if (Vault.needs(b)) return Vault.on;
     const p = this.packs || new Set(), any = kind => [...p].some(k => k.startsWith(kind + ':'));
-    if (b.vol === '15') return [...p].some(k => k.startsWith('course:') && k !== 'course:hzread1' && k !== 'course:enpower1');
+    if (b.vol === '15') return [...p].some(k => k.startsWith('course:') && !['course:hzread1', 'course:enpower1', 'course:hsk4b1'].includes(k));
     if (b.vol === '17') return any('exam');
     if (b.vol === '19') return p.has('course:hzread1');
     if (b.vol === '20') return p.has('course:enpower1');
-    if (b.vol === '21') return p.has('course:hsk4b1');
+    if (b.vol === '21') return p.has('course:hsk4b');   // VOL. 21 reads the full 4下 pack (hsk4b); it used to wait for hsk4b1, the lesson-11 prototype, so it never showed
     return true;
   },
   /** a stored cover, read from localStorage once (the SVG covers are large: reading them on every visit was part of the shelf's cost) */
@@ -496,31 +496,33 @@ const Library = {
   mem(k) { if (!(k in this._mem)) { let v = ''; try { v = localStorage.getItem(k) || ''; } catch (e) { } this._mem[k] = v; } return this._mem[k]; },
   // VOL.19 / VOL.20: the book's own printed cover on the shelf (from the pack; the SVG is cached so the shelf stays light)
   cover(b) {
-    const key = b.vol === '21' ? 'hsk4b1' : b.vol === '20' ? 'enpower1' : b.vol === '19' ? 'hzread1' : '';
+    const key = b.vol === '21' ? 'hsk4b' : b.vol === '20' ? 'enpower1' : b.vol === '19' ? 'hzread1' : '';
     if (!key) return '';
-    if (key === 'hsk4b1') return '<span class="bk-cv"><img src="data/course/img/hsk4b/cover.jpg" alt="" loading="lazy" onerror="this.closest(\'.bk\').classList.remove(\'bk-art\');this.remove()"></span>';
-    if (key === 'hzread1') {
+    if (key === 'hzread1' || key === 'hsk4b') {
       // the printed cover from the pack, kept on the device as a small JPEG after the first load; no copy yet and no file → the colour card
       let src = '';
-      src = this.mem('offy.cover.hzread1');
-      if (!src && !this._cvh && window.OFFY_COURSE_API) {
-        this._cvh = true;
+      src = this.mem('offy.cover.' + key);
+      this._cvh = this._cvh || {};
+      const here = typeof Vault === 'undefined' || Vault.LOCAL || (this.packs && this.packs.has('course:' + key));   // (its pack is on this device)
+      if (!src && !this._cvh[key] && here && window.OFFY_COURSE_API) {
+        this._cvh[key] = true;
         const cat = OFFY_COURSE_API.listCatalog().find(c => c.key === key);
         OFFY_COURSE_API.ensurePack(cat).then(d => {
-          const u = d && d.coverImg; if (!u) return;
+          const u = d && (d.coverImg || (d.intro && d.intro.coverImg)); if (!u) return;
           const im = new Image();
           im.onload = () => {
             try {
               const c = document.createElement('canvas'); c.width = 360; c.height = Math.round(im.naturalHeight * 360 / im.naturalWidth);
               c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-              localStorage.setItem('offy.cover.hzread1', c.toDataURL('image/jpeg', .84)); delete this._mem['offy.cover.hzread1'];
+              localStorage.setItem('offy.cover.' + key, c.toDataURL('image/jpeg', .84)); delete this._mem['offy.cover.' + key];
             } catch (e) { return; }
             if ($('#v-library').classList.contains('active')) this.show();
           };
           im.src = u;
         }).catch(() => { });
       }
-      return `<span class="bk-cv"><img src="${src || 'data/course/img/hzread1/cover.jpg'}" alt="" loading="lazy" onerror="this.closest('.bk').classList.remove('bk-art');this.remove()"></span>`;
+      const img = src || ((typeof Vault === 'undefined' || Vault.LOCAL) ? `data/course/img/${key}/cover.jpg` : '');
+      return img ? `<span class="bk-cv"><img src="${img}" alt="" loading="lazy" onerror="this.closest('.bk').classList.remove('bk-art');this.remove()"></span>` : '';
     }
     let svg = '';
     svg = this.mem('offy.cover.' + key);
