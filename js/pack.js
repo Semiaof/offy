@@ -41,6 +41,7 @@ window.LimuPack = (function () {
   const IS_ANY_LOCAL = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|::1|192\.168\.|10\.|100\.)/.test(location.hostname);
 
   let _dbPromise = null;
+  let _vaultUpdated = false;
   const _urlCache = new Map(); // blobKey -> objectURL
 
   /* ---------- Hand-Crafted Inline SVG Icons (Zero Emojis!) ---------- */
@@ -571,6 +572,7 @@ window.LimuPack = (function () {
       blobEntries.forEach(e => bStore.put(e.val, e.key));
     });
 
+    if (manifest.kind === 'vault' && manifest.id === 'books') _vaultUpdated = true;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if (onProgress) onProgress(100, 'นำเข้าเสร็จสมบูรณ์');
     return record;
@@ -1285,10 +1287,17 @@ create policy "limu_packs_rw" on storage.objects
   }
 
   async function refreshAllModules() {
-    // a books pack (kind 'vault', js/vault.js) was just imported: reload so the book scripts load from it
-    if (typeof Vault !== 'undefined' && !Vault.on) {
+    // a books pack (kind 'vault', js/vault.js) was just imported or updated: reload so the fresh book scripts load from it
+    if (typeof Vault !== 'undefined' && (!Vault.on || _vaultUpdated)) {
       const got = await list('vault').catch(() => []);
-      if (got.some(r => r.id === 'books')) { Vault.mark(); if (typeof toast === 'function') toast('นำเข้าหนังสือทั้งชั้นแล้ว กำลังเปิดใหม่...', { icon: 'check' }); setTimeout(() => location.reload(), 900); return; }
+      if (got.some(r => r.id === 'books')) {
+        const wasOn = Vault.on && _vaultUpdated;
+        _vaultUpdated = false;
+        Vault.mark();
+        if (typeof toast === 'function') toast(wasOn ? 'อัปเดตหนังสือทั้งชั้นแล้ว กำลังเปิดใหม่...' : 'นำเข้าหนังสือทั้งชั้นแล้ว กำลังเปิดใหม่...', { icon: 'check' });
+        setTimeout(() => location.reload(), 900);
+        return;
+      }
     }
     if (window.OFFY_EXAM_API && typeof window.OFFY_EXAM_API.refresh === 'function') await window.OFFY_EXAM_API.refresh();
     if (window.OFFY_COURSE_API && typeof window.OFFY_COURSE_API.refresh === 'function') await window.OFFY_COURSE_API.refresh();

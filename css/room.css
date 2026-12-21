@@ -96,8 +96,46 @@
 .rm-code-meta small { display: block; font-size: 12px; color: var(--muted); }
 .rm-lobby-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 
-.rm-lobby-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
-@media (max-width: 760px) { .rm-lobby-grid { grid-template-columns: 1fr; } }
+.rm-lobby-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px; align-items: start; }
+@media (max-width: 820px) { .rm-lobby-grid { grid-template-columns: 1fr; } }
+@media (min-width: 821px) { .rm-roster-card { position: sticky; top: 16px; } }
+
+.rm-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.rm-card-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rm-opt { font-weight: 500; font-size: 11.5px; color: var(--muted); margin-left: 4px; }
+
+/* Deck builder controls inside Lobby (mirrors #v-practice) */
+.rm-more { border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 12px; background: var(--surface-2); }
+.rm-more > summary { display: flex; align-items: center; gap: 7px; cursor: pointer; font: 600 13px var(--ui); color: var(--ink-2); list-style: none; }
+.rm-more > summary::-webkit-details-marker { display: none; }
+.rm-pick-inner { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.rm-paste-wrap { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.rm-cnt-flex { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rm-cnt-flex .input { width: 112px; flex: none; text-align: center; font-weight: 700; }
+.rm-cnt-flex .chips { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.rm-cnt-flex .chips::-webkit-scrollbar { display: none; }
+.rm-deck-sum {
+  padding: 10px 13px; border-radius: var(--r-sm); background: var(--surface-2);
+  border: 1px solid var(--line); font-size: 13px; line-height: 1.45; color: var(--ink-2);
+}
+.rm-deck-sum b { color: var(--accent); font-size: 14px; }
+.rm-deck-sum small { color: var(--muted); }
+.rm-sum-warn { color: var(--bad); font-weight: 600; }
+
+/* Guest read-only deck summary */
+.rm-guest-summary { display: flex; flex-direction: column; gap: 8px; }
+.rm-gs-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line);
+}
+.rm-gs-k { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.rm-gs-row b { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--ink); text-align: right; }
+
+/* Compact stage groups inside Duel Lobby */
+#rmStagesWrap { display: flex; flex-direction: column; gap: 10px; margin-top: 4px; max-height: 280px; overflow-y: auto; padding-right: 2px; }
+#rmStagesWrap .stage-group { margin: 0; padding: 10px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--line); }
+#rmStagesWrap .stage-chips { margin-top: 6px; }
+#rmSearchRes { max-height: 210px; overflow-y: auto; }
 
 .rm-roster { display: flex; flex-direction: column; gap: 8px; }
 .rm-player {
@@ -197,31 +235,28 @@
 }
 .rm-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 
-/* ---------- Mode 1: Quick-Draw Quiz ---------- */
-.rm-q-board {
-  position: relative; flex: 1; min-height: 170px; border-radius: 26px; overflow: hidden;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-  padding: 20px; text-align: center;
-  background: radial-gradient(120% 100% at 50% 110%, #243832, #121a18 72%);
-  color: #fff; box-shadow: var(--sh-2);
-}
+/* ---------- Mode 1: Quick-Draw Quiz (Authentic .stage + .pcard 3D Flashcards) ---------- */
+.rm-q-stage { flex: 1; min-height: 220px; }
 .rm-q-tbar {
-  position: absolute; top: 0; left: 0; right: 0; height: 6px; background: rgba(255, 255, 255, .12);
+  position: absolute; top: 0; left: 0; right: 0; height: 6px; z-index: 8;
+  background: rgba(255, 255, 255, .14);
 }
 .rm-q-tbar i {
   display: block; height: 100%; width: 100%; transform-origin: left center;
   background: linear-gradient(90deg, #54c98c, #f0c24b);
 }
 .rm-q-tbar i.low { background: #f0735e; }
-.rm-q-k { font: 600 12.5px var(--ui); letter-spacing: .04em; color: rgba(255, 255, 255, .72); }
-.rm-q-main { font-size: clamp(32px, 8vw, 62px); line-height: 1.2; color: #fffdf8; text-shadow: 0 4px 20px rgba(0, 0, 0, .35); }
-.rm-q-main.mean { font: 700 clamp(22px, 4.8vw, 34px)/1.35 var(--ui); }
-.rm-q-py { font: 600 18px var(--pinyin); color: var(--gold); min-height: 1.4em; opacity: 0; transition: opacity .25s; }
-.rm-q-py.show { opacity: 1; }
+.rm-pcard { cursor: default !important; }
+.rm-pcard.res-ok .face.back { box-shadow: 0 0 0 5px var(--pc, var(--good)), 0 14px 36px rgba(0, 0, 0, .34); }
 .rm-q-banner {
-  position: absolute; bottom: 14px; left: 16px; right: 16px; min-height: 28px;
-  display: flex; align-items: center; justify-content: center; gap: 8px;
-  font: 700 14px var(--ui); color: #ffe7a3;
+  position: absolute; bottom: 10px; left: 12px; right: 12px; z-index: 70; min-height: 28px;
+  display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap;
+  pointer-events: none; font: 700 13.5px var(--ui); color: #fffdf8;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, .55);
+}
+.rm-q-banner:not(:empty) {
+  left: 50%; right: auto; transform: translateX(-50%); max-width: calc(100% - 24px);
+  padding: 5px 14px; border-radius: 99px; background: rgba(12, 16, 20, .74); backdrop-filter: blur(6px);
 }
 .rm-q-opts { position: relative; flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 520px) { .rm-q-opts { grid-template-columns: 1fr; } }
@@ -236,7 +271,6 @@
   border-color: var(--accent) !important; background: var(--accent-soft) !important;
   transform: scale(.98);
 }
-.rm-mw.rm-tapping { transform: scale(.95); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 50%, transparent); }
 .rm-rain-field .lantern.rm-shooting .lt-body { filter: brightness(1.35); transform: scale(1.08); }
 .rm-win-tag {
   position: absolute; right: 8px; top: 6px; padding: 2px 8px; border-radius: 99px;
@@ -253,29 +287,48 @@
 }
 @keyframes rmFadeIn { from { opacity: 0; } to { opacity: 1; } }
 
-/* ---------- Mode 2: Shared-Board Memory Rush ---------- */
-.rm-mw-grid { gap: 10px; }
-.rm-mw.rm-held {
-  border-color: var(--pc, var(--gold)) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pc, var(--gold)) 55%, transparent), 0 8px 18px rgba(0, 0, 0, .38);
+/* ---------- Mode 2: Shared-Board Memory Rush (Authentic .mem2 + .mc2 3D Flip Cards) ---------- */
+.rm-mem-table {
+  flex: 1; min-height: 260px; padding: 14px; display: flex; flex-direction: column;
 }
-.rm-mw.got {
-  border-color: var(--pc, #c9a227) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pc, #c9a227) 55%, transparent);
+.rm-mem2 {
+  flex: 1; height: 100%; align-content: stretch; gap: 10px;
+  grid-template-rows: repeat(var(--rows, 3), minmax(0, 1fr));
 }
-.rm-mw-tag {
+.rm-mc2 { cursor: pointer; }
+.rm-mc2.rm-tapping:not(.up) { transform: scale(.94); }
+/* Neutralize bookshelf .bk rules from app.css so card backs fit flush inside each grid cell */
+.rm-mc2 .bk {
+  aspect-ratio: auto; width: 100%; height: 100%; padding: 0;
+  border-radius: 16px; transform: none !important;
+}
+.rm-mc2 .bk::before { display: none; }
+.rm-mc2 .bk i {
+  width: clamp(24px, 34%, 44px); height: clamp(24px, 34%, 44px); aspect-ratio: 1;
+  font-size: clamp(14px, 2.3vw, 22px);
+}
+.rm-mc2.rm-held .fr, .rm-mc2.rm-matched .fr {
+  box-shadow: 0 0 0 3.5px var(--pc, var(--gold)), 0 8px 20px rgba(0, 0, 0, .35);
+}
+.rm-mc2 .fr { padding: 18px 6px 6px; }
+.rm-mc2 .fr.zh b { font-size: clamp(20px, 3.8vw, 34px); line-height: 1.12; }
+.rm-mc2 .fr.zh.l3 b { font-size: clamp(16px, 2.8vw, 24px); }
+.rm-mc2 .fr.zh.l4 b { font-size: clamp(14px, 2.3vw, 20px); }
+.rm-mc2 .fr b { font-size: clamp(11.5px, 1.8vw, 15px); line-height: 1.28; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.rm-mc-tag {
   position: absolute; top: 4px; right: 4px; z-index: 4;
-  padding: 1px 7px; border-radius: 99px; font: 700 10.5px var(--ui);
-  color: #fff; background: var(--pc, var(--accent)); box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
+  padding: 1px 7px; border-radius: 99px; font: 700 10px var(--ui);
+  color: #fff; background: var(--pc, var(--accent)); box-shadow: 0 2px 6px rgba(0, 0, 0, .3);
   max-width: calc(100% - 10px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   pointer-events: none;
 }
-.rm-mw-table { flex: 1; min-height: 260px; }
 @media (max-width: 560px) {
-  .rm-mw-grid { gap: 7px; }
-  .rm-mw-grid .mw { border-width: 3px; }
-  .rm-mw-grid .mw-in.zh b { font-size: clamp(20px, 6vw, 30px); }
-  .rm-mw-grid .mw-in b { font-size: clamp(11px, 3vw, 14px); }
+  .rm-mem-table { padding: 9px; }
+  .rm-mem2 { gap: 7px; }
+  .rm-mc2 .bk { border-width: 2px; border-radius: 12px; }
+  .rm-mc2 .fr { border-radius: 12px; padding: 16px 4px 4px; }
+  .rm-mc2 .fr.zh b { font-size: clamp(18px, 5.4vw, 26px); }
+  .rm-mc2 .fr b { font-size: clamp(10.5px, 2.8vw, 13px); }
 }
 
 /* ---------- Mode 3: Sky Lantern Snipe ---------- */
