@@ -10,7 +10,12 @@
    Loaded after books5.js and before views.js (which boots the app).
    ===================================================================== */
 (function ibooks() {
-  const APPS = { pinyin: 'books/pinyin/index.html', hanzi: 'books/hanzi/index.html' };
+  const APPS = {
+    pinyin: 'books/pinyin/index.html',
+    hanzi: 'books/hanzi/index.html',
+    liushu: 'books/liushu/index.html',
+    origin: 'books/origin/index.html'
+  };
   const PY_CREDIT = 'เสียงพยางค์: Chen Wang · เสียงคำ: Yue Tan (Shtooka project) · รวบรวมโดย Hugo Lopez — โครงการ audio-cmn · สัญญาอนุญาต CC BY-SA';
   const IB = {
     pinyin: { hz: '拼音', app: 'pinyin', ch: [
@@ -19,16 +24,20 @@
       credit: PY_CREDIT },
     strokes: { hz: '基本笔画', app: 'hanzi', ch: [
       { h: '#explore/strokes', t: 'ขีดพื้นฐาน' }, { h: '#explore/rules', t: 'กฎลำดับขีด' }, { h: '#explore/structure', t: 'โครงสร้าง' }, { h: '#practice', t: 'ฝึกเขียน' }] },
-    six: { hz: '六书', app: 'hanzi', ch: [
-      { h: '#explore/liushu', t: 'ศาสตร์ 六书' }, { data: 'six', t: 'สถิติในอักษร HSK' }] },
+    six: { hz: '六书', app: 'liushu', ch: [
+      { app: 'liushu', h: '#book', t: 'เล่มอ่าน 21 บท' }, { app: 'liushu', h: '#explorer', t: 'คลังอักษร 3,343' },
+      { app: 'liushu', h: '#families', t: 'ตระกูลเสียง 284' }, { app: 'liushu', h: '#practice', t: 'แบบฝึก & จับเวลา' },
+      { app: 'origin', h: '#map', t: 'ชิ้นส่วนต้นกำเนิด' }, { data: 'six', t: 'สถิติในอักษร HSK' }] },
     radicals: { hz: '部首查字', app: 'hanzi', ch: [
-      { mount: 'radbook', t: 'รากศัพท์จีน 216' }, { mount: 'radsearch', t: 'ค้นหาอักษร' }, { data: 'radicals', t: 'ชื่อราก 4 ภาษา' }] }
+      { mount: 'radbook', t: 'รากศัพท์จีน 216' }, { mount: 'radsearch', t: 'ค้นหาอักษร' }, { data: 'radicals', t: 'ชื่อราก 4 ภาษา' },
+      { app: 'origin', h: '#map', t: 'ชิ้นส่วนต้นกำเนิด' }] }
   };
   const BOOKS_OLD_PY = () => (window.OFFY_BOOKS && window.OFFY_BOOKS.py) || [];   // the earlier VOL 01 pages (data/books.js)
 
   Object.assign(window.OFFY_EN || {}, {
     'ภาพรวม': 'Overview', 'บทเรียน': 'Lessons', 'แล็บประกอบเสียง': 'Syllable lab', 'ตารางพินอิน': 'Pinyin chart', 'ฝึกฟัง': 'Listening', 'สรุปแบบอ่าน': 'Reading notes',
     'ขีดพื้นฐาน': 'Basic strokes', 'กฎลำดับขีด': 'Stroke order', 'โครงสร้าง': 'Structure', 'ฝึกเขียน': 'Writing studio', 'ศาสตร์ 六书': '六书 theory',
+    'เล่มอ่าน 21 บท': '21 chapters', 'คลังอักษร 3,343': '3,343 characters', 'ตระกูลเสียง 284': '284 phonetic families', 'แบบฝึก & จับเวลา': 'Exercises & timed reading', 'ชิ้นส่วนต้นกำเนิด': 'Origin components', 'รากศัพท์จีน 216': '216 radicals',
     'สถิติในอักษร HSK': 'In HSK characters', 'สายวิวัฒนาการ': 'Digivolution', 'ต้นไม้ตัวอักษร': 'Character tree', 'หมวดนำ 214': '214 radicals', 'ค้นหาอักษร': 'Find a character', 'ชื่อราก 4 ภาษา': 'Radical names in 4 languages',
     'เครดิต': 'Credits', 'บทในเล่ม': 'Chapters'
   });
@@ -86,14 +95,14 @@
     wrap.style.height = Math.max(320, innerHeight - top - below) + 'px';
   }
   function showChapter(id, fromRoute) {
-    const c = chapter(id), app = IB[id].app;
+    const c = chapter(id), app = c.app || IB[id].app;
     view.classList.add('ib'); view.classList.toggle('ib-app', !isPages(c)); view.classList.toggle('ib-wide', !!c.mount); view.style.setProperty('--bk', spine(id));
     paintBar(id);
     if (isPages(c)) { frame.blur(); post({ type: 'offy-stop' }); return; }
-    const theme = currentTheme(), accent = spine(id);
-    const src = `${APPS[app]}?embed=1&theme=${theme}&accent=${encodeURIComponent(accent)}${c.h}`;
+    const theme = currentTheme(), accent = spine(id), hash = c.h || '';
+    const src = `${APPS[app]}?embed=1&theme=${theme}&accent=${encodeURIComponent(accent)}${hash}`;
     if (st.frameApp !== app + accent) { st.frameApp = app + accent; frame.src = src; }    // another app or another book colour
-    else { frame.src = src; post({ type: 'offy-go', hash: c.h }); }   // same page, new #fragment: no reload, works from disk too
+    else { frame.src = src; post({ type: 'offy-go', hash }); }   // same page, new #fragment: no reload, works from disk too
     window.scrollTo(0, 0);
     requestAnimationFrame(fit); setTimeout(fit, 450);
   }
@@ -123,10 +132,19 @@
     if (b) { const id = Book.id; st.cur[id] = +b.dataset.ch; Book.i = 0; Book.pos[id] = 0; sfx('tap'); Book.render(); $('#bkToc').hidden = BOOK_META[id].toc === null; showChapter(id); return; }
     if (e.target.closest('[data-credit]')) { const c = IB[Book.id] && IB[Book.id].credit; if (c) modal({ title: T('เครดิต'), msg: c }); }
   });
-  // the page inside reports where it is: keep the chapter tab in step (e.g. a link inside the app to another section)
+  // the page inside reports where it is, or asks to jump to a linked book (e.g. crossover VOL.03 <-> VOL.04)
   window.addEventListener('message', e => {
-    if (e.source !== frame.contentWindow || !e.data || e.data.type !== 'offy-book-route' || !IB[Book.id]) return;
-    const id = Book.id, h = e.data.hash || '', i = IB[id].ch.findIndex(c => c.h && (h === c.h || h.startsWith(c.h + '/')));
+    if (e.source !== frame.contentWindow || !e.data) return;
+    if (e.data.type === 'offy-open-book' && IB[e.data.id]) {
+      st.cur[e.data.id] = Number.isInteger(e.data.ch) ? e.data.ch : 0;
+      const targetHash = '#/book/' + e.data.id;
+      if (location.hash !== targetHash) location.hash = targetHash;
+      else Book.show(e.data.id);
+      return;
+    }
+    if (e.data.type !== 'offy-book-route' || !IB[Book.id]) return;
+    const id = Book.id, h = e.data.hash || '', curApp = (chapter(id) && chapter(id).app) || IB[id].app;
+    const i = IB[id].ch.findIndex(c => (c.app || IB[id].app) === curApp && c.h && (h === c.h || h.startsWith(c.h + '/')));
     if (i >= 0 && i !== (st.cur[id] || 0)) { st.cur[id] = i; paintBar(id); }
   });
   frame.addEventListener('load', fit);
