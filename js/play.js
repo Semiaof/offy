@@ -203,18 +203,14 @@ const Game = {
     </div><div class="tint"></div>`;
     return el;
   },
-  /** 1 correct + 3 distractors with different meanings, preferring curated HSK 3.0 distractors, then same level & part of speech */
+  /** 1 correct + 3 hardest multi-axis distractors with anti-pattern slot rotation */
   options(w) {
-    const used = new Set([meaningText(w)]), out = [w];
-    const smart = [];
-    if (Array.isArray(w._quiz) && w._quiz.length) {
-      for (const dz of w._quiz) {
-        const cands = WORDS.filter(x => x.zh === dz && x.id !== w.id);
-        const pick = cands.find(x => x.lvl === w.lvl && x._pk === w._pk) || cands.find(x => x.lvl === w.lvl) || cands[0];
-        if (pick) smart.push(pick);
-      }
+    if (typeof DistractorEngine !== 'undefined') {
+      const ask = (this.s && this.s.ask) || 'zh';
+      return DistractorEngine.buildOptions(w, 3, { ask, sound: ask === 'listen' });
     }
-    const tiers = [smart, levelWords(w.lvl).filter(x => x._pk === w._pk), levelWords(w.lvl), WORDS.filter(x => x._pk === w._pk), WORDS];
+    const used = new Set([meaningText(w)]), out = [w];
+    const tiers = [levelWords(w.lvl).filter(x => x._pk === w._pk), levelWords(w.lvl), WORDS];
     for (const t of tiers) {
       for (const x of shuffle(t)) {
         if (out.length >= 4) break;
@@ -314,6 +310,10 @@ const Game = {
   choose(id) {
     const s = this.s; if (s.phase !== 'ask' || s.answer !== 'quiz') return;
     const w = this.cur(), ok = id === w.id;
+    if (typeof DistractorEngine !== 'undefined' && id !== null) {
+      const picked = (s.opts || []).find(o => o.id === id) || null;
+      DistractorEngine.onAnswer(w, picked, ok);
+    }
     s.chosen = id; this.record(ok); s.phase = 'reveal';
     this.flip(true); this.stamp(ok); if (id !== null) this.feedback(ok); this.renderAnswer();
     this.armAdvance(ok);

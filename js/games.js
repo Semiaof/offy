@@ -137,40 +137,569 @@ function sentenceTokens(w) {
   return (w._tok = toks.length >= 3 && new Set(toks).size >= 2 ? { toks, end } : null);
 }
 
-/* ---------- picking wrong answers ---------- */
-function distractors(w, n, { avoid = '', sound = false } = {}) {
-  const used = new Set([w.zh]), out = [];
-  const meaning = x => meaningText(x).toLowerCase(), wm = meaning(w);
-  const fine = x => x && !used.has(x.zh) && meaning(x) !== wm && !(avoid && avoid.includes(x.zh)) && (!x.custom || w.custom);
-  let pool;
-  if (sound) {
-    const ws = wordSyl(w) || [], first = ws[0] && ws[0].plain, last = ws.length && ws[ws.length - 1].plain;
-    const key = x => String(x.py).toLowerCase().normalize('NFC').replace(/[\s'’·-]/g, ''), wk = key(w);
-    pool = WORDS.map(x => {
-      if (!fine(x) || key(x) === wk) return null;           // exactly the same sound (是 / 事 / 市) can't be told apart by ear
-      let sc = Math.random() * 6;
-      if (x._py === w._py) sc += 100;                                        // same sounds, other tones (买 / 卖)
-      const xs = wordSyl(x);
-      if (xs && ws.length) {
-        if (xs.length === ws.length) sc += 15;
-        if (first && xs[0] && xs[0].plain === first) sc += 40;
-        if (last && xs[xs.length - 1] && xs[xs.length - 1].plain === last) sc += 25;
-        if (first && xs[0] && xs[0].plain[0] === first[0]) sc += 6;
+/* ---------- unified high-difficulty DistractorEngine + anti-pattern slot rotation ---------- */
+const DistractorEngine = (() => {
+  const HIST_KEY = 'offy.qhist.v1';
+  const MAX_HIST = 650;
+  const REC_LIMIT = 18;
+  const TAG_RE = /^[cvsp]/;
+
+  const INIT_CONF = {
+    z: 'zh', zh: 'z,ch,sh,r', c: 'ch,z,s', ch: 'c,zh,sh,r', s: 'sh,z,c', sh: 's,zh,ch,r',
+    r: 'l,zh,ch,sh', l: 'n,r', n: 'l', j: 'q,x', q: 'j,x', x: 'j,q',
+    b: 'p', p: 'b', d: 't', t: 'd', g: 'k', k: 'g', f: 'h', h: 'f'
+  };
+  const FIN_CONF = {
+    an: 'ang', ang: 'an', en: 'eng,ong', eng: 'en,ong', in: 'ing', ing: 'in',
+    ian: 'iang', iang: 'ian', uan: 'uang,van', uang: 'uan', ong: 'eng',
+    u: 'ü', ü: 'u', un: 'ün,vn', ün: 'un', vn: 'un', ue: 'üe,ve,ie', üe: 'ue,ie', ve: 'ue,ie',
+    ei: 'ui,ai', ui: 'ei,iu', ou: 'uo,ao,iu', uo: 'ou', ao: 'ou', ai: 'ei', ia: 'ie', ie: 'ia,ue,üe', iu: 'ou,ui'
+  };
+  const PY_SPLIT_RE = /^(zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(iang|iong|uang|ueng|uai|uan|van|ian|iao|ang|eng|ing|ong|ai|ei|ao|ou|an|en|in|un|vn|ia|ie|iu|ua|uo|ui|ve|ue|üe|ün|er|a|o|e|i|u|ü|v)r?$/;
+
+  let hist = null, saveT = 0;
+  let lastGlobal = [-1, -1];
+  let recentUsed = [];
+
+  // Lazy word lookup caches (auto-rebuild when WORDS changes)
+  let _cacheN = -1, _byZh = null, _byChar = null, _byFirstChar = null, _byPlainFirst = null, _zhSet = null;
+  function ensureIdx() {
+    if (_cacheN === WORDS.length && _byZh) return;
+    _cacheN = WORDS.length;
+    _byZh = new Map();
+    _byChar = new Map();
+    _byFirstChar = new Map();
+    _byPlainFirst = new Map();
+    _zhSet = new Set();
+    for (const w of WORDS) {
+      if (!w || !w.zh) continue;
+      let arr = _byZh.get(w.zh);
+      if (!arr) { arr = []; _byZh.set(w.zh, arr); }
+      arr.push(w);
+      if (!w.custom) _zhSet.add(w.zh);
+      const chars = Array.from(w.zh).filter(isHan);
+      if (chars.length) {
+        const seenC = new Set();
+        for (const c of chars) {
+          if (seenC.has(c)) continue; seenC.add(c);
+          let ca = _byChar.get(c); if (!ca) { ca = []; _byChar.set(c, ca); }
+          ca.push(w);
+        }
+        const f0 = chars[0];
+        let fa = _byFirstChar.get(f0); if (!fa) { fa = []; _byFirstChar.set(f0, fa); }
+        fa.push(w);
+        const sy = wordSyl(w);
+        if (sy && sy[0] && sy[0].plain) {
+          let pa = _byPlainFirst.get(sy[0].plain); if (!pa) { pa = []; _byPlainFirst.set(sy[0].plain, pa); }
+          pa.push(w);
+        }
       }
-      if (x.lvl === w.lvl) sc += 4;
-      return [sc, x];
-    }).filter(Boolean).sort((a, b) => b[0] - a[0]).slice(0, 14).map(p => p[1]);
-    const twins = pool.filter(x => x._py === w._py);                      // same sounds, other tones: always offered first
-    pool = shuffle(twins).concat(shuffle(pool.filter(x => x._py !== w._py).slice(0, 7)), pool);
-  } else {
-    const same = WORDS.filter(x => fine(x) && x._pk === w._pk && x.lvl === w.lvl);
-    const near = WORDS.filter(x => fine(x) && x._pk === w._pk && x._len === w._len);
-    pool = shuffle(same).concat(shuffle(near), shuffle(WORDS.filter(fine)).slice(0, 40));
+    }
   }
-  // no two options may read the same (没关系 and 不客气 are both "ไม่เป็นไร")
-  const seen = new Set([wm]);
-  for (const x of pool) { if (out.length >= n) break; if (fine(x) && (sound || !seen.has(meaning(x)))) { out.push(x); used.add(x.zh); seen.add(meaning(x)); } }
-  return out;
+  function simMap() { return (window.OFFY_DATA && window.OFFY_DATA.sim) || {}; }
+  function resolveZh(dz, ref) {
+    ensureIdx();
+    const list = _byZh.get(dz);
+    if (!list || !list.length) return null;
+    if (list.length === 1) return list[0];
+    return list.find(x => x.id !== ref.id && x.lvl === ref.lvl && x._pk === ref._pk)
+      || list.find(x => x.id !== ref.id && x.lvl === ref.lvl)
+      || list.find(x => x.id !== ref.id) || list[0];
+  }
+
+  /* ---- Persistent anti-pattern + personal nemesis history ---- */
+  function loadHist() {
+    if (hist) return hist;
+    try { const raw = JSON.parse(localStorage.getItem(HIST_KEY) || 'null'); hist = raw && typeof raw === 'object' ? raw : {}; }
+    catch (e) { hist = {}; }
+    return hist;
+  }
+  function scheduleSave() {
+    clearTimeout(saveT);
+    saveT = setTimeout(() => {
+      const h = loadHist(), keys = Object.keys(h);
+      if (keys.length > MAX_HIST) {
+        keys.sort((a, b) => (h[a].ts || 0) - (h[b].ts || 0)).slice(0, keys.length - MAX_HIST).forEach(k => delete h[k]);
+      }
+      try { localStorage.setItem(HIST_KEY, JSON.stringify(h)); } catch (e) { }
+    }, 350);
+  }
+  function getRec(key) {
+    const h = loadHist();
+    return h[key] || (h[key] = { a: -1, a2: -1, s: [], p: {}, n: {}, ts: 0 });
+  }
+  function keyOf(w) { return (w && (w.id || w.zh)) || ''; }
+
+  /* ---- Anti-ambiguity guardrails ---- */
+  function coreGlossSet(w) {
+    if (!w) return new Set();
+    const useTh = S().showTh && w.th;
+    const raw = String(useTh ? w.th : (w.en || w.th || '')).toLowerCase();
+    const clean = raw.replace(/\([^)]*\)|（[^）]*）|\[[^\]]*\]/g, ' ').replace(/เช่น.*$|e\.g\..*$/i, '');
+    const out = new Set();
+    for (const seg of clean.split(/[·•,;/、|\n]+/)) {
+      const s = seg.trim().replace(/^[.!?…—\-"'\s]+|[.!?…—\-"'\s]+$/g, '');
+      if (!s) continue;
+      if (useTh) {
+        if (s.length >= 2) out.add(s);
+        const s2 = s.replace(/^(การ|ความ|อย่าง)/, '').trim();
+        if (s2.length >= 2) out.add(s2);
+      } else {
+        const s2 = s.replace(/^(to|a|an|the|be)\s+/, '').trim();
+        if (s2.length >= 2) out.add(s2);
+      }
+    }
+    return out;
+  }
+  function glossCollides(setA, setB) {
+    if (!setA.size || !setB.size) return false;
+    for (const g of setA) if (setB.has(g)) return true;
+    return false;
+  }
+  function pyExactKey(w) {
+    return String(w.py || '').split('/')[0].toLowerCase().normalize('NFC').replace(/u:/g, 'ü').replace(/[\s'’·\-]+/g, '');
+  }
+  function sylDist(a, b) {
+    if (a.plain === b.plain) return a.tone === b.tone ? 0 : 0.14;
+    const ma = PY_SPLIT_RE.exec(a.plain), mb = PY_SPLIT_RE.exec(b.plain);
+    const ia = (ma && ma[1]) || '', fa = (ma && ma[2]) || a.plain;
+    const ib = (mb && mb[1]) || '', fb = (mb && mb[2]) || b.plain;
+    let d = 0;
+    if (ia !== ib) d += (INIT_CONF[ia] && INIT_CONF[ia].split(',').includes(ib)) ? 0.28 : 0.95;
+    if (fa !== fb) d += (FIN_CONF[fa] && FIN_CONF[fa].split(',').includes(fb)) ? 0.28 : 0.95;
+    if (a.tone !== b.tone) d += 0.12;
+    return d;
+  }
+
+  /* ---- Runtime fallback scoring (for custom/non-HSK words or depleted pools) ---- */
+  function runtimeCandidates(w, { avoid = '', sound = false, sameLen = false } = {}) {
+    ensureIdx();
+    const wHan = Array.from(w.zh).filter(isHan), wSet = new Set(wHan);
+    const wSyl = wordSyl(w) || [], wk = pyExactKey(w), wTopics = new Set(w._topics || []);
+    const sim = simMap(), simChars = new Set();
+    wHan.forEach(c => { for (const sc of String(sim[c] || '')) simChars.add(sc); });
+
+    const cands = new Set();
+    // Shared chars + lookalikes
+    wSet.forEach(c => (_byChar.get(c) || []).slice(0, 80).forEach(x => cands.add(x)));
+    simChars.forEach(c => (_byChar.get(c) || []).slice(0, 40).forEach(x => { if (x._len === w._len) cands.add(x); }));
+    // Same level & POS
+    const lw = levelWords(w.lvl);
+    (lw.length ? lw : WORDS).forEach(x => {
+      if (x._pk === w._pk && (x._len === w._len || !sameLen)) cands.add(x);
+      else if (sound && x._len === w._len) cands.add(x);
+      else if (wTopics.size && x._topics && x._topics.some(t => wTopics.has(t))) cands.add(x);
+    });
+    if (cands.size < 30) WORDS.forEach(x => { if (x._pk === w._pk || x._len === w._len) cands.add(x); });
+
+    const scored = [];
+    for (const x of cands) {
+      if (!x || x.id === w.id || x.zh === w.zh || (avoid && avoid.includes(x.zh)) || (x.custom && !w.custom)) continue;
+      if (sound && wk && pyExactKey(x) === wk) continue;
+      let sc = Math.random() * 4;
+      if (x._len === w._len) sc += sameLen ? 30 : 10;
+      if (x._pk === w._pk) sc += 10;
+      if (x.lvl === w.lvl) sc += 8;
+      // Shared chars / AB<->BA
+      if (w._len === 2 && x._len === 2 && x.zh[0] === w.zh[1] && x.zh[1] === w.zh[0]) sc += 65;
+      const xHan = Array.from(x.zh).filter(isHan);
+      let shared = 0, vis = 0;
+      xHan.forEach((c, idx) => {
+        if (wSet.has(c)) shared++;
+        else if (idx < wHan.length && String(sim[wHan[idx]] || '').includes(c)) vis++;
+      });
+      if (shared) sc += 24 * shared;
+      if (vis) sc += 18 * vis;
+      if (wTopics.size && x._topics && x._topics.some(t => wTopics.has(t))) sc += 22;
+      if (sound || wSyl.length) {
+        const xs = wordSyl(x);
+        if (x._py && x._py === w._py) sc += sound ? 70 : 22;
+        else if (xs && xs.length === wSyl.length && wSyl.length) {
+          let avg = 0; for (let k = 0; k < wSyl.length; k++) avg += sylDist(wSyl[k], xs[k]);
+          avg /= wSyl.length;
+          if (avg <= 0.42) sc += (0.55 - avg) * (sound ? 95 : 32);
+        }
+      }
+      scored.push([sc, x]);
+    }
+    scored.sort((a, b) => b[0] - a[0]);
+    return scored.slice(0, 32).map(p => p[1]);
+  }
+
+  /* ---- Pick N hardest distractors using prompt-aware recipe + rotation + nemesis ---- */
+  function pick(w, n, { ask = 'zh', avoid = '', sound = false, sameLen = false, live = null } = {}) {
+    ensureIdx();
+    const out = [], usedZh = new Set([w.zh]);
+    const wm = meaningText(w).toLowerCase(), wk = pyExactKey(w);
+    const wGloss = coreGlossSet(w);
+    const seenMeans = new Set([wm]);
+    const seenGlosses = new Set(wGloss);
+    const rec = getRec(keyOf(w));
+    const lastSet = new Set(rec.s || []);
+    const recSet = new Set(recentUsed);
+    const strictGloss = ask !== 'cloze';
+
+    const okCand = (x, checkLen = false) => {
+      if (!x || !x.zh || x.id === w.id || usedZh.has(x.zh)) return false;
+      if (avoid && avoid.includes(x.zh)) return false;
+      if (x.custom && !w.custom) return false;
+      if (checkLen && x._len !== w._len) return false;
+      if (sound && wk && pyExactKey(x) === wk) return false;
+      const m = meaningText(x).toLowerCase();
+      if (!sound && (!m || seenMeans.has(m))) return false;
+      if (!sound && strictGloss) {
+        const xg = coreGlossSet(x);
+        if (glossCollides(seenGlosses, xg)) return false;
+      }
+      return true;
+    };
+    const take = x => {
+      out.push(x);
+      usedZh.add(x.zh);
+      const m = meaningText(x).toLowerCase();
+      if (m) seenMeans.add(m);
+      if (strictGloss) coreGlossSet(x).forEach(g => seenGlosses.add(g));
+    };
+
+    // 1) Personal Nemesis traps (words the player previously mistook for w — max 2 so set still rotates!)
+    const nemesis = Object.entries(rec.n || {}).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]);
+    let nemAdded = 0;
+    for (const [dz] of nemesis) {
+      if (out.length >= n || nemAdded >= Math.min(2, n)) break;
+      const x = resolveZh(dz, w);
+      if (okCand(x, sameLen)) { take(x); nemAdded++; }
+    }
+
+    // 2) Cross-Lantern Interference (for Sky Lanterns: inject 1 sibling lantern currently floating!)
+    if (Array.isArray(live) && live.length && out.length < n) {
+      for (const lx of shuffle(live)) {
+        if (okCand(lx, false)) { take(lx); break; }
+      }
+    }
+
+    // 3) Tagged precomputed pool from w._quiz (12 devilish distractors split across c / v / s / p)
+    const buckets = { c: [], v: [], s: [], p: [], any: [] };
+    if (Array.isArray(w._quiz) && w._quiz.length) {
+      for (const raw of w._quiz) {
+        if (!raw) continue;
+        const hasTag = raw.length > 1 && TAG_RE.test(raw[0]);
+        const tag = hasTag ? raw[0] : 'any';
+        const dz = hasTag ? raw.slice(1) : raw;
+        const x = resolveZh(dz, w);
+        if (x && x.zh !== w.zh) {
+          (buckets[tag] || buckets.any).push(x);
+          buckets.any.push(x);
+        }
+      }
+    }
+
+    // Order each bucket: same-POS + fresh -> fresh -> same-POS -> rest,
+    // preserving Python's hardness ranking with gentle local jitter (so weak bottom items never jump ahead of #1 traps!)
+    const rankJitter = t => t.map((x, i) => [i + Math.random() * 2.2, x]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+    const orderFresh = (list, preferSamePos = false) => {
+      const tiers = [[], [], [], []];
+      for (const x of list) {
+        const sp = !preferSamePos || !w._pk || w._pk === 'other' || x._pk === w._pk;
+        const fresh = !lastSet.has(x.zh);
+        const notRec = !recSet.has(x.zh);
+        if (sp && fresh && notRec) tiers[0].push(x);
+        else if (sp && fresh) tiers[1].push(x);
+        else if (sp) tiers[2].push(x);
+        else tiers[3].push(x);
+      }
+      return tiers.flatMap(rankJitter);
+    };
+
+    // Prompt-aware trap slot recipe!
+    // Crucial: in zh -> meaning mode, do NOT force random phonetic-only words whose meanings look unrelated;
+    // rely on curated synonyms, shared-morpheme traps, and same-POS semantic/topic traps (+ full-word tone twins only!).
+    const fullTwins = (buckets.p || []).filter(x => x._py && x._py === w._py);
+    const preferPos = !sound;
+    const recipe = sound || ask === 'listen' || ask === 'py'
+      ? ['p', 'p', 'v', 'c', 's']
+      : ask === 'mean'
+        ? ['c', 'v', 'v', 's', 's']
+        : ask === 'cloze'
+          ? ['c', 's', 'v', 's']
+          : ['c', 'v', 's', 'v', 's'];
+
+    // For zh -> meaning, if there's an exact full-word tone twin (e.g. 眼睛/眼镜, 练习/联系), allow it in the v bucket!
+    if (ask === 'zh' && fullTwins.length) buckets.v = fullTwins.concat(buckets.v);
+
+    // Pass 1: follow recipe strictly (respecting sameLen if required; preserving same POS first)
+    for (const tag of recipe) {
+      if (out.length >= n) break;
+      const list = orderFresh(buckets[tag] || [], preferPos);
+      for (const x of list) {
+        if (okCand(x, sameLen)) { take(x); break; }
+      }
+    }
+    // Pass 2: fill any remaining from full w._quiz pool (skip weak partial-phonetic items in meaning modes)
+    if (out.length < n && buckets.any.length) {
+      const nonWeakP = sound ? buckets.any : [...buckets.c, ...buckets.v, ...buckets.s, ...fullTwins];
+      for (const x of orderFresh(nonWeakP, preferPos)) {
+        if (out.length >= n) break;
+        if (okCand(x, sameLen)) take(x);
+      }
+    }
+    // Pass 3: runtime intelligent fallback (sameLen first, then relaxed)
+    if (out.length < n) {
+      const fb = orderFresh(runtimeCandidates(w, { avoid, sound, sameLen }));
+      for (const x of fb) { if (out.length >= n) break; if (okCand(x, sameLen)) take(x); }
+      if (out.length < n && sameLen) {
+        for (const x of fb) { if (out.length >= n) break; if (okCand(x, false)) take(x); }
+      }
+    }
+    // Pass 4: absolute safety net so we always return n choices if vocabulary allows
+    if (out.length < n) {
+      for (const x of shuffle(WORDS)) {
+        if (out.length >= n) break;
+        if (x && x.id !== w.id && !usedZh.has(x.zh) && !(avoid && avoid.includes(x.zh)) && (!x.custom || w.custom)) {
+          const m = meaningText(x).toLowerCase();
+          if (sound || (m && !seenMeans.has(m))) take(x);
+        }
+      }
+    }
+    return out;
+  }
+
+  /* ---- 24-permutation constraint solver: NEVER repeat correct slot OR any distractor's previous slot ---- */
+  function permsOf(k) {
+    if (k <= 1) return [[0]];
+    const res = [];
+    const cur = Array.from({ length: k }, (_, i) => i);
+    const go = idx => {
+      if (idx === k) { res.push(cur.slice()); return; }
+      for (let j = idx; j < k; j++) {
+        [cur[idx], cur[j]] = [cur[j], cur[idx]];
+        go(idx + 1);
+        [cur[idx], cur[j]] = [cur[j], cur[idx]];
+      }
+    };
+    go(0);
+    return res;
+  }
+  const PERMS = { 2: permsOf(2), 3: permsOf(3), 4: permsOf(4) };
+
+  function arrange(w, decoys, { key = null, record = true } = {}) {
+    const items = [w, ...decoys];
+    const k = items.length;
+    if (k <= 1) return items;
+    const hKey = key || keyOf(w);
+    const rec = getRec(hKey);
+    const prevP = rec.p || {};
+
+    let chosenPerm;
+    if (PERMS[k]) {
+      let bestScore = -Infinity, bests = [];
+      for (const perm of PERMS[k]) {
+        let sc = 0;
+        for (let slot = 0; slot < k; slot++) {
+          const itemIdx = perm[slot];
+          if (itemIdx === 0) {
+            // Correct answer constraints
+            if (slot === rec.a) sc -= 1000;                                      // HARD: never same slot as last time!
+            if (slot === rec.a2) sc -= 120;                                      // nudge away from 2 rounds ago
+            if (lastGlobal[0] === slot && lastGlobal[1] === slot) sc -= 240;     // forbid 3-in-a-row same slot in round
+            else if (lastGlobal[0] === slot) sc -= 35;                           // nudge against 2-in-a-row
+          } else {
+            // Distractor slot anti-repeat constraint
+            const dz = items[itemIdx] && items[itemIdx].zh;
+            if (dz && prevP[dz] === slot) sc -= 800;                             // HARD: distractor must NOT repeat its old slot!
+          }
+        }
+        if (sc > bestScore) { bestScore = sc; bests = [perm]; }
+        else if (sc === bestScore) bests.push(perm);
+      }
+      chosenPerm = bests[Math.floor(Math.random() * bests.length)];
+    } else {
+      chosenPerm = shuffle(Array.from({ length: k }, (_, i) => i));
+    }
+
+    const arranged = chosenPerm.map(i => items[i]);
+    const ansSlot = chosenPerm.indexOf(0);
+
+    if (record) {
+      rec.a2 = rec.a;
+      rec.a = ansSlot;
+      rec.s = decoys.map(d => d && d.zh).filter(Boolean);
+      const nextP = {};
+      for (let slot = 0; slot < k; slot++) {
+        if (chosenPerm[slot] !== 0 && arranged[slot] && arranged[slot].zh) nextP[arranged[slot].zh] = slot;
+      }
+      rec.p = nextP;
+      rec.ts = Date.now();
+      lastGlobal = [ansSlot, lastGlobal[0]];
+      for (const d of decoys) {
+        if (d && d.zh) { recentUsed.push(d.zh); if (recentUsed.length > REC_LIMIT) recentUsed.shift(); }
+      }
+      scheduleSave();
+    }
+    return arranged;
+  }
+
+  /** Build complete arranged options array [w + n distractors] with anti-pattern guarantees */
+  function buildOptions(w, n = 3, opts = {}) {
+    const decoys = pick(w, n, opts);
+    return arrange(w, decoys, { key: opts.key || keyOf(w), record: opts.record !== false });
+  }
+
+  /** Record player answer so mistakes become personal nemesis traps on future encounters */
+  function onAnswer(w, chosen, ok) {
+    if (!w) return;
+    const rec = getRec(keyOf(w));
+    if (!rec.n || typeof rec.n !== 'object') rec.n = {};
+    if (!ok && chosen && chosen.zh && chosen.zh !== w.zh) {
+      rec.n[chosen.zh] = Math.min(5, (rec.n[chosen.zh] || 0) + 2);
+      // Limit stored nemeses per word to top 4
+      const ks = Object.keys(rec.n);
+      if (ks.length > 4) ks.sort((a, b) => rec.n[a] - rec.n[b]).slice(0, ks.length - 4).forEach(k => delete rec.n[k]);
+      rec.ts = Date.now();
+      scheduleSave();
+    } else if (ok && Object.keys(rec.n).length) {
+      for (const k of Object.keys(rec.n)) {
+        rec.n[k]--;
+        if (rec.n[k] <= 0) delete rec.n[k];
+      }
+      rec.ts = Date.now();
+      scheduleSave();
+    }
+  }
+
+  /* ---- Game-specific trap builders ---- */
+
+  /** Word Dominoes (chain): 1 positional trap + 1 形近字 visual lookalike + 1 同音字 homophone (2 decoys picked + arranged) */
+  function chainOptions(target, last, used) {
+    ensureIdx();
+    const okW = x => x && !x.custom && x.zh !== target.zh && x.zh[0] !== last && !used.has(x.zh) && x._len >= 2;
+    const decoys = [], seen = new Set([target.zh]);
+    const pushOne = list => {
+      for (const x of shuffle(list)) {
+        if (okW(x) && !seen.has(x.zh)) { decoys.push(x); seen.add(x.zh); return true; }
+      }
+      return false;
+    };
+    // Trap 1: Visual lookalike char (形近字) at index 0! (e.g. needs 己 -> 已经, needs 人 -> 入口)
+    const sims = String(simMap()[last] || '');
+    const visCands = [];
+    for (const sc of sims) {
+      if (sc !== last) (_byFirstChar.get(sc) || []).forEach(x => { if (okW(x)) visCands.push(x); });
+    }
+    // Trap 2: Positional trap (contains `last` NOT at index 0)
+    const posCands = (_byChar.get(last) || []).filter(x => okW(x) && x.zh.includes(last));
+    // Trap 3: Homophone trap (starts with a different char having the same plain pinyin as `last`)
+    const tSyl = wordSyl(target), p0 = tSyl && tSyl[0] && tSyl[0].plain;
+    const homCands = p0 ? (_byPlainFirst.get(p0) || []).filter(x => okW(x)) : [];
+
+    // Mix traps: prioritize visual + positional/homophone so player can't just skim!
+    const order = shuffle([[visCands, true], [posCands, false], [homCands, false]]).sort((a, b) => (b[1] - a[1]));
+    for (const [list] of order) {
+      if (decoys.length >= 2) break;
+      pushOne(list);
+    }
+    if (decoys.length < 2) {
+      for (const x of pick(target, 4, { ask: 'mean' })) {
+        if (decoys.length >= 2) break;
+        if (okW(x) && !seen.has(x.zh)) { decoys.push(x); seen.add(x.zh); }
+      }
+    }
+    return arrange(target, decoys.slice(0, 2), { key: 'ch:' + target.zh });
+  }
+
+  /** Character Forge (merge): False-Compound chars (form OTHER real HSK words with target chars!) + 形近字 lookalikes */
+  function mergeDecoys(targets, need, want) {
+    ensureIdx();
+    const have = new Set(need), targetSet = new Set(targets.map(w => w.zh));
+    const sim = simMap();
+    const falseComp = [], lookalikes = [];
+
+    // 1) False-Compound orbs: char `c` that combines with a char in `need` to form a real 2-char HSK word NOT in targets!
+    for (const ch of have) {
+      for (const w of (_byChar.get(ch) || [])) {
+        if (w.custom || w._len !== 2 || targetSet.has(w.zh)) continue;
+        const other = w.zh[0] === ch ? w.zh[1] : w.zh[0];
+        if (isHan(other) && !have.has(other)) falseComp.push(other);
+      }
+    }
+    // 2) Visual lookalike orbs (形近字) of target characters
+    for (const ch of have) {
+      for (const sc of String(sim[ch] || '')) {
+        if (isHan(sc) && !have.has(sc)) lookalikes.push(sc);
+      }
+    }
+    const out = [], used = new Set(have);
+    const addFrom = (list, cap = want) => {
+      for (const c of shuffle(list)) {
+        if (out.length >= cap) break;
+        if (!used.has(c)) { out.push(c); used.add(c); }
+      }
+    };
+    // Aim for mix of false-compound + lookalike traps
+    if (want >= 2) {
+      addFrom(falseComp, Math.max(1, want - 1));
+      addFrom(lookalikes, want);
+    }
+    addFrom(falseComp, want);
+    addFrom(lookalikes, want);
+    if (out.length < want) {
+      const fb = pick(targets[0], 6, { ask: 'mean' }).flatMap(w => Array.from(w.zh)).filter(c => isHan(c) && !used.has(c));
+      addFrom(fb);
+    }
+    return out.slice(0, want);
+  }
+
+  /** Memory Windows (match): cluster confusable words (shared chars / _quiz links / lookalikes / topics) onto the SAME board */
+  function pairConfuseScore(a, b) {
+    if (!a || !b || a.id === b.id) return 0;
+    let sc = 0;
+    const ah = Array.from(a.zh).filter(isHan), bh = Array.from(b.zh).filter(isHan);
+    const bSet = new Set(bh);
+    for (const c of ah) if (bSet.has(c)) sc += 30;
+    if (a._len === 2 && b._len === 2 && a.zh[0] === b.zh[1] && a.zh[1] === b.zh[0]) sc += 50;
+    if (Array.isArray(a._quiz) && a._quiz.some(q => (q.length > 1 && TAG_RE.test(q[0]) ? q.slice(1) : q) === b.zh)) sc += 28;
+    if (Array.isArray(b._quiz) && b._quiz.some(q => (q.length > 1 && TAG_RE.test(q[0]) ? q.slice(1) : q) === a.zh)) sc += 28;
+    const sim = simMap();
+    for (const c of ah) {
+      const s = String(sim[c] || '');
+      if (s && bh.some(x => x !== c && s.includes(x))) sc += 14;
+    }
+    if (a._topics && b._topics && a._topics.some(t => b._topics.includes(t))) sc += 12;
+    if (a._py && b._py && a._py === b._py) sc += 24;
+    return sc;
+  }
+  function clusterRounds(list, per) {
+    if (list.length <= per) return chunkRounds(list, per);
+    const rem = shuffle(list), rounds = [];
+    while (rem.length) {
+      if (rem.length <= per) { rounds.push(rem.splice(0)); break; }
+      const group = [rem.shift()];
+      while (group.length < per && rem.length) {
+        let bestIdx = 0, bestSc = -1;
+        for (let i = 0; i < rem.length; i++) {
+          let sc = Math.random() * 4;
+          for (const g of group) sc += pairConfuseScore(g, rem[i]);
+          if (sc > bestSc) { bestSc = sc; bestIdx = i; }
+        }
+        group.push(rem.splice(bestIdx, 1)[0]);
+      }
+      rounds.push(group);
+    }
+    if (rounds.length > 1 && rounds[rounds.length - 1].length < 2) {
+      const t = rounds.pop(); rounds[rounds.length - 1].push(...t);
+    }
+    return rounds;
+  }
+  function clusterPick(pool, want) {
+    if (pool.length <= want) return shuffle(pool);
+    return clusterRounds(pool, want)[0];
+  }
+
+  return { pick, arrange, buildOptions, onAnswer, chainOptions, mergeDecoys, clusterRounds, clusterPick };
+})();
+
+/* ---------- picking wrong answers (backwards-compatible wrapper) ---------- */
+function distractors(w, n, opts = {}) {
+  return DistractorEngine.pick(w, n, opts);
 }
 
 /* =====================================================================
@@ -475,7 +1004,7 @@ const MG = {
       const d = s.d; d.i++;
       if (d.i >= s.words.length || d.lives <= 0) { this.end(s); return; }
       const w = s.words[d.i], kinds = TTS.ok ? ['mean', 'listen', 'mean', 'py'] : ['mean', 'py', 'mean'], kind = kinds[d.i % kinds.length];
-      d.cards = shuffle([w, ...distractors(w, 3, { sound: kind !== 'mean' })]); d.t = performance.now();
+      d.cards = DistractorEngine.buildOptions(w, 3, { ask: kind, sound: kind !== 'mean' }); d.t = performance.now();
       d.dur = Math.max(5500, 9500 - Math.min(3000, s.combo * 450)); d.left = d.dur;
       $('#duQ').innerHTML = kind === 'mean' ? `${L('ทิ้งไพ่ที่แปลว่า', 'Throw the card meaning')} <b>${esc(meaningText(w))}</b>`
         : kind === 'py' ? `${L('ทิ้งไพ่ที่อ่านว่า', 'Throw the card read')} <b class="pyx">${esc(w.py)}</b>`
@@ -489,6 +1018,7 @@ const MG = {
       const d = s.d; if (d.lock || s.paused) return; d.lock = true;
       const w = s.words[d.i], field = $('#duF'), boss = $('#duBoss'), cards = $$('#duHand .du-card'), ms = performance.now() - d.t;
       const card = i >= 0 ? cards[i] : null, ok = i >= 0 && d.cards[i] === w;
+      if (i >= 0) DistractorEngine.onAnswer(w, d.cards[i], ok);
       if (ok) {
         card.classList.add('thrown');
         const [bx, by] = GX.at(boss, field), r = card.getBoundingClientRect(), f = field.getBoundingClientRect();
@@ -576,9 +1106,7 @@ const MG = {
       const c = s.c; if (c.step >= s.words.length) { this.end(s); return; }
       const opts = this.nexts(s, c.cur); if (!opts.length) { this.restart(s); return; }
       const target = opts[0], last = target.zh[0];
-      const trap = shuffle(WORDS.filter(x => !x.custom && x.zh !== target.zh && x.zh[0] !== last && x.zh.includes(last) && !c.used.has(x.zh) && x._len >= 2))[0];
-      const decoys = [trap, ...distractors(target, 4).filter(x => x.zh[0] !== last && x !== trap)].filter(Boolean).slice(0, 2);
-      c.target = target; c.t = performance.now(); c.cands = shuffle([target, ...decoys]);
+      c.target = target; c.t = performance.now(); c.cands = DistractorEngine.chainOptions(target, last, c.used);
       $('#dmCands').innerHTML = c.cands.map((w, i) => `<button class="dm-cand" data-i="${i}" style="--d:${i * 70}ms"><kbd>${i + 1}</kbd>${this.dom(w)}</button>`).join('');
       c.lock = false;
     },
@@ -633,8 +1161,8 @@ const MG = {
       f.r++;
       if (f.r >= f.rounds.length) { Mini.finish(); return; }
       f.targets = f.rounds[f.r].slice(); f.done = new Set(); f.err = false; f.t = performance.now();
-      const need = f.targets.flatMap(w => Array.from(w.zh)), have = new Set(need);
-      const extra = shuffle(distractors(f.targets[0], 6).flatMap(w => Array.from(w.zh)).filter(c => isHan(c) && !have.has(c))).slice(0, clamp(10 - need.length, 1, 3));      // a few decoys, never a crowd
+      const need = f.targets.flatMap(w => Array.from(w.zh));
+      const extra = DistractorEngine.mergeDecoys(f.targets, need, clamp(10 - need.length, 1, 3));      // false-compound + 形近字 traps
       $$('#fuF .fu-orb').forEach(o => o.remove());
       f.orbs = shuffle(need.concat(extra)).map((ch, i) => { const o = document.createElement('button'); o.className = 'fu-orb hz'; o.textContent = ch; o.ch = ch; $('#fuF').appendChild(o); o.animate([{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: 360, delay: i * 50, easing: 'cubic-bezier(.3,1.4,.5,1)', fill: 'backwards' }); return o; });
       this.recipes(s); this.empty(s);
@@ -755,7 +1283,7 @@ const MG = {
   match: {
     mount(s, el) {
       const small = innerWidth < 560 || innerHeight < 560;
-      s.m = { rounds: chunkRounds(s.words, small ? 3 : 6), r: -1 };
+      s.m = { rounds: DistractorEngine.clusterRounds(s.words, small ? 3 : 6), r: -1 };
       el.innerHTML = `<div class="m-table wood mw-table"><div class="mw-grid" id="mwGrid"></div></div>
         <div class="m-panel"><div class="m-hint" id="mwHint"></div><div class="mw-found" id="mwFound"></div></div>`;
       el.onclick = e => { const c = e.target.closest('.mw'); if (c) this.flip(s, c); };
@@ -879,10 +1407,11 @@ const MG = {
       s.i++; if (s.i >= s.words.length) { Mini.finish(); return; }
       const w = s.words[s.i], at = w.ex_zh.indexOf(w.zh), n = Array.from(w.ex_zh).length;
       const own = w._opts && w._opts.map(z => ({ zh: z, py: '', th: '', en: '', _fake: true }));     // grammar practice brings its own choices
-      s.c = { w, opts: shuffle([w, ...(own || distractors(w, 3, { avoid: w.ex_zh }))]), t: performance.now(), done: false };
+      const opts = own ? DistractorEngine.arrange(w, own, { key: w.id }) : DistractorEngine.buildOptions(w, 3, { ask: 'cloze', avoid: w.ex_zh, sameLen: true });
+      s.c = { w, opts, t: performance.now(), done: false };
       const sign = $('#cSign'); sign.className = 'sign2'; sign.style.setProperty('--fs', n > 16 ? .62 : n > 11 ? .78 : 1);
       $$('#cCard .sg-lamp').forEach(l => l.classList.remove('on'));
-      const gapN = w._pk === 'g' ? clamp(Math.max(...s.c.opts.map(x => Array.from(x.zh).length)), 1, 4) : w._len;
+      const gapN = clamp(Math.max(...s.c.opts.map(x => Array.from(x.zh).length)), 1, 4);
       $('#cSent').innerHTML = `${esc(w.ex_zh.slice(0, at))}<b class="sg-gap" style="--n:${gapN}"></b>${esc(w.ex_zh.slice(at + w.zh.length))}`;
       sign.animate([{ transform: 'translateY(-26px) rotate(-2deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.3,1.3,.5,1)' });
       $('#cPy').textContent = ''; $('#cMean').textContent = exMean(w);
@@ -899,6 +1428,7 @@ const MG = {
     async choose(s, i) {
       const c = s.c; if (c.done || s.paused) return; c.done = true;
       const pick = c.opts[i], ok = pick === c.w, gap = $('#cSent .sg-gap'), sign = $('#cSign'), card = $('#cCard'), btns = $$('#cOpts .choice');
+      if (!pick._fake) DistractorEngine.onAnswer(c.w, pick, ok);
       btns.forEach((b, k) => { b.disabled = true; b.classList.add(c.opts[k] === c.w ? 'correct' : k === i ? 'wrong' : 'dim'); });
       sfx('swoosh');
       if (!ok) {
@@ -1102,7 +1632,11 @@ const MG = {
     aim(s, d) {
       const r = s.r; r.target = d;
       r.drops.forEach(x => x.el.classList.toggle('aim', x === d));
-      r.opts = shuffle([d.w, ...distractors(d.w, 3)]);
+      if (!d._opts) {
+        const live = r.drops.filter(x => !x.gone && x !== d).map(x => x.w);
+        d._opts = DistractorEngine.buildOptions(d.w, 3, { ask: 'zh', live });
+      }
+      r.opts = d._opts;
       $('#rOpts').innerHTML = r.opts.map((x, i) => optHTML(x, i)).join('');
     },
     retarget(s) { const live = s.r.drops.filter(d => !d.gone).sort((a, b) => b.p - a.p); if (live.length) this.aim(s, live[0]); else { s.r.target = null; $('#rOpts').innerHTML = ''; } },
@@ -1118,10 +1652,11 @@ const MG = {
         d.el.classList.add('boom'); setTimeout(() => d.el.remove(), 450);
         GX.burst(field, x, y, { n: 30, dist: 110, color: '#ffd27a' }); GX.burst(field, x, y, { n: 14, dist: 60, color: '#ff8a5c' });
         if (S().autoSpeak) speakWord(d.w);
+        if (!d.missed) DistractorEngine.onAnswer(d.w, d.w, true);
         Mini.mark(d.w, !d.missed, r.gt - d.born, d.el);
         this.retarget(s);
       } else {
-        d.missed = true; b.classList.remove('wrong'); void b.offsetWidth; b.classList.add('wrong'); b.disabled = true;
+        d.missed = true; DistractorEngine.onAnswer(d.w, r.opts[i], false); b.classList.remove('wrong'); void b.offsetWidth; b.classList.add('wrong'); b.disabled = true;
         Mini.slip();
       }
     },
@@ -1153,7 +1688,7 @@ const MG = {
     next(s) {
       s.i++; if (s.i >= s.words.length) { Mini.finish(); return; }
       const w = s.words[s.i];
-      s.l = { w, opts: shuffle([w, ...distractors(w, 3, { sound: true })]), t: performance.now(), done: false };
+      s.l = { w, opts: DistractorEngine.buildOptions(w, 3, { ask: 'listen', sound: true }), t: performance.now(), done: false };
       $('#lPy').textContent = TTS.ok ? '' : w.py; $('#lMean').textContent = L('ฟังเสียง แล้วแตะระฆังที่ใช่', 'Listen, then ring the right bell'); $('#lFoot').innerHTML = '';
       $('#lBells').innerHTML = s.l.opts.map((x, i) => `<button class="l-bell" data-o="${i}" style="--d:${i * 70}ms"><i class="l-str"></i><span class="l-cup hz">${esc(x.zh)}</span><small class="pyx">${esc(x.py)}</small><kbd>${i + 1}</kbd></button>`).join('');
       setTimeout(() => { if (Mini.alive(s) && s.l.w === w) this.say(s); }, 350);
@@ -1161,6 +1696,7 @@ const MG = {
     choose(s, i) {
       const l = s.l; if (l.done || s.paused) return; l.done = true;
       const ok = l.opts[i] === l.w, bells = $$('#lBells .l-bell'), hall = $('#lHall'), good = bells[l.opts.indexOf(l.w)];
+      DistractorEngine.onAnswer(l.w, l.opts[i], ok);
       bells[i].classList.add('ring'); sfx('star', ok ? 2 : 0);
       setTimeout(() => {
         if (!Mini.alive(s)) return;

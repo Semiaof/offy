@@ -432,7 +432,7 @@ const Room = (() => {
     let words = shuffle(pool);
     if (c.mode === 'match') {
       const want = clamp(+c.pairs || 6, 4, 10);
-      if (words.length > want) words = words.slice(0, want);
+      if (words.length > want) words = typeof DistractorEngine !== 'undefined' ? DistractorEngine.clusterPick(pool, want) : words.slice(0, want);
     } else {
       let n = parseInt(c.count, 10);
       if (c.deckMode === 'random' && !(n > 0)) n = 20;
@@ -485,15 +485,17 @@ const Room = (() => {
 
   function makeQuestionPack(words, mode, ask = 'mix') {
     return words.map((w, idx) => {
-      const sound = mode === 'quiz' && ask === 'listen';
-      const ds = distractors(w, 3, { sound });
-      const opts = shuffle([w, ...ds]);
-      const ans = opts.indexOf(w);
       let kind = 'zh';
       if (mode === 'quiz') {
         if (ask === 'zh' || ask === 'mean' || ask === 'listen') kind = ask;
         else kind = idx % 2 === 0 ? 'zh' : 'mean';
       }
+      const sound = mode === 'quiz' && kind === 'listen';
+      const live = mode === 'rain' ? [words[idx - 1], words[idx + 1]].filter(Boolean) : null;
+      const opts = typeof DistractorEngine !== 'undefined'
+        ? DistractorEngine.buildOptions(w, 3, { ask: kind, sound, live })
+        : shuffle([w, ...distractors(w, 3, { sound })]);
+      const ans = opts.indexOf(w);
       return {
         w: wordTuple(w),
         kind,
