@@ -432,6 +432,10 @@ const Game = {
     if (partial) sess.partial = true;
     s.saved = true;
     const best = Stats.record(sess); s.gain = Gami.onSession(sess);
+    // Enroll completed 10-word stage directly into 30-day FSRS Review when all words are answered right
+    if (!partial && s.kind === 'stage' && total > 0 && correct === total && typeof SRS !== 'undefined' && SRS.enrollSet) {
+      SRS.enrollSet(s.results.map(r => r.id));
+    }
     return best;
   },
 

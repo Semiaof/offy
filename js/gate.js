@@ -37,11 +37,14 @@ const Gate = (() => {
     const dd = String(new Date().getDate()).padStart(2, '0');
     return v.length > 2 && v.slice(-2) === dd && hash(v.slice(0, -2)) === HASH;
   }
-  // the unlock lasts one hour from the moment the password was entered: stored as "<hash>:<time>"
+  // the unlock lasts 1 hour by default, or longer if the password holder picked a longer duration:
+  // stored as "<hash>:<startTime>" (legacy 1h) or "<hash>:<startTime>:<ttlMs>"
   const TTL = 60 * 60 * 1000;
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch (e) { }
-  const [sh, st] = String(saved || '').split(':'), until = sh === HASH ? (+st || 0) + TTL : 0;
+  const [sh, st, sttl] = String(saved || '').split(':');
+  const ttlMs = +sttl > 0 ? +sttl : TTL;
+  const until = sh === HASH ? (+st || 0) + ttlMs : 0;
   const open = until > Date.now();
   if (saved && !open) try { localStorage.removeItem(KEY); } catch (e) { }
 
@@ -72,14 +75,36 @@ const Gate = (() => {
         <ul class="gate-list">${items.map(([i, t]) => `<li><svg class="ic"><use href="#i-${i}"/></svg>${t}</li>`).join('')}</ul>
         <form class="gate-form" autocomplete="off">
           <input class="input" type="password" id="gatePw" placeholder="${L2('รหัสผ่าน', 'Password')}" aria-label="${L2('รหัสผ่าน', 'Password')}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+          <div class="seg sm" id="gateDur" role="radiogroup" aria-label="${L2('ระยะเวลาปลดล็อก', 'Unlock duration')}" style="margin-top:10px">
+            <button type="button" class="on" data-dur="1h">${L2('1 ชม.', '1 hr')}</button>
+            <button type="button" data-dur="day">${L2('ถึงตี 4 วันนี้', 'Until 04:00')}</button>
+            <button type="button" data-dur="30d">${L2('จำเครื่องนี้ 30 วัน', '30 days')}</button>
+          </div>
           <p class="gate-err" id="gateErr" hidden>${L2('รหัสไม่ถูก ลองใหม่อีกครั้ง', 'Wrong password, try again')}</p>
         </form></div>`;
       const foot = `<button class="btn" data-gx="no">${L2('ปิด', 'Close')}</button><button class="btn primary" data-gx="go"><svg class="ic"><use href="#i-key"/></svg>${L2('ปลดล็อก', 'Unlock')}</button>`;
       Sheet.open(body, foot);
-      const inp = $('#gatePw'), err = $('#gateErr'), box = $('.gate');
+      const inp = $('#gatePw'), err = $('#gateErr'), box = $('.gate'), durWrap = $('#gateDur');
+      let dur = '1h';
+      if (durWrap) durWrap.onclick = e => {
+        const b = e.target.closest('[data-dur]'); if (!b) return;
+        dur = b.dataset.dur;
+        durWrap.querySelectorAll('[data-dur]').forEach(x => x.classList.toggle('on', x === b));
+      };
+      const computeTtl = () => {
+        if (dur === '30d') return 30 * 24 * 60 * 60 * 1000;
+        if (dur === 'day') {
+          const now = new Date(), next4 = new Date(now);
+          next4.setHours(4, 0, 0, 0);
+          if (next4.getTime() <= now.getTime()) next4.setDate(next4.getDate() + 1);
+          return Math.max(TTL, next4.getTime() - now.getTime());
+        }
+        return TTL;
+      };
       const tryIt = () => {
         if (check(inp.value)) {
-          try { localStorage.setItem(KEY, `${HASH}:${Date.now()}`); sessionStorage.setItem('offy.gate.just', '1'); } catch (e) { }
+          const ms = computeTtl();
+          try { localStorage.setItem(KEY, `${HASH}:${Date.now()}:${ms}`); sessionStorage.setItem('offy.gate.just', '1'); } catch (e) { }
           location.reload();
         } else {
           err.hidden = false; box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
@@ -99,8 +124,12 @@ const Gate = (() => {
     /** called at the start of boot() */
     wire() {
       if (open) {
-        // the hour is up: lock again — but never in the middle of a game, dictation or other full-screen round
-        const hhmm = new Date(until).toLocaleTimeString(LANG === 'en' ? 'en-GB' : 'th-TH', { hour: '2-digit', minute: '2-digit' });
+        // the unlock window is up: lock again — but never in the middle of a game, dictation or other full-screen round
+        const untilDt = new Date(until);
+        const longUnlock = (until - Date.now()) > 24 * 60 * 60 * 1000;
+        const hhmm = longUnlock
+          ? untilDt.toLocaleDateString(LANG === 'en' ? 'en-GB' : 'th-TH', { day: 'numeric', month: 'short' }) + ' ' + untilDt.toLocaleTimeString(LANG === 'en' ? 'en-GB' : 'th-TH', { hour: '2-digit', minute: '2-digit' })
+          : untilDt.toLocaleTimeString(LANG === 'en' ? 'en-GB' : 'th-TH', { hour: '2-digit', minute: '2-digit' });
         const tick = setInterval(() => {
           if (Date.now() < until || document.body.classList.contains('immersive')) return;
           clearInterval(tick); this.lock();

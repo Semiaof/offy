@@ -193,6 +193,12 @@ const Custom = {
     $('#cStrictRow').hidden = c.ans !== 'type';
     $('#cPickBox').hidden = c.mode !== 'manual';
     $('#cCatHint').textContent = c.mode === 'manual' ? `${T('เลือกระดับ แล้วเลือกด่าน')}` : `${T('ไม่เลือก = ทุกระดับ')}`;
+    const ps = $('#prSrs');
+    if (ps && typeof SRS !== 'undefined') {
+      ps.innerHTML = SRS.bannerHTML();
+      const sb = $('[data-srs-go="daily"]', ps);
+      if (sb) sb.onclick = () => SRS.startPlay('daily');
+    }
     this.renderCountChips(); this.renderCats(); this.renderStages(); this.renderPicked(); this.renderSearch(); this.renderMyWords(); this.renderSummary();
   },
   renderCountChips() { $$('#cCountChips .chip').forEach(b => b.classList.toggle('on', b.dataset.n === String(this.c.count))); },
@@ -337,6 +343,7 @@ function removeMyWord(zh) {
   const d = Store.d; const ids = d.customWords.filter(w => w.zh === zh).map(w => `C:${w.zh}:${w.py}`);
   d.customWords = d.customWords.filter(w => w.zh !== zh);
   d.review = d.review.filter(id => !ids.includes(id)); ids.forEach(id => delete d.ws[id]);
+  if (typeof SRS !== 'undefined' && SRS.removeWordIds) SRS.removeWordIds(ids);
   if (Custom.c) Custom.c.picked = Custom.c.picked.filter(id => !ids.includes(id));
   Store.save(); buildWords();
 }
@@ -763,9 +770,9 @@ const Settings = {
     const txt = { review: [`${T('ล้างรายการทบทวน')}?`, `${T('คำทั้งหมดในรายการคำที่ตอบผิดจะถูกลบ')}`], stats: [`${T('ล้างสถิติและดาว')}?`, `${T('ประวัติการเล่น ดาวทุกด่าน และสถานะการจำคำจะถูกลบ คำของฉันและการตั้งค่ายังอยู่')}`], mywords: [`${T('ลบคำของฉันทั้งหมด')}?`, `${T('คำศัพท์ที่เพิ่มเองจะถูกลบทั้งหมด')}`], all: [`${T('ล้างข้อมูลทั้งหมด')}?`, `${T('ทุกอย่างจะกลับเป็นค่าเริ่มต้น แนะนำให้สำรองข้อมูลก่อน')}`] }[kind];
     if (!(await confirmDlg(txt[0], txt[1] + ` · ${T('ย้อนกลับไม่ได้')}`, `${T('ล้างข้อมูล')}`, true))) return;
     const d = Store.d;
-    if (kind === 'review') d.review = [];
-    if (kind === 'stats' || kind === 'all') { d.sessions = []; d.ws = {}; d.stages = {}; d.gram = {}; d.course = {}; d.review = []; d.legacy = { days: {} }; d.last = null; }
-    if (kind === 'mywords') { const ids = d.customWords.map(w => `C:${w.zh}:${w.py}`); d.customWords = []; d.review = d.review.filter(id => !ids.includes(id)); ids.forEach(id => delete d.ws[id]); }
+    if (kind === 'review') { d.review = []; }
+    if (kind === 'stats' || kind === 'all') { d.sessions = []; d.ws = {}; d.stages = {}; d.gram = {}; d.course = {}; d.review = []; d.legacy = { days: {} }; d.last = null; if (typeof SRS !== 'undefined' && SRS.resetAll) SRS.resetAll(); }
+    if (kind === 'mywords') { const ids = d.customWords.map(w => `C:${w.zh}:${w.py}`); d.customWords = []; d.review = d.review.filter(id => !ids.includes(id)); ids.forEach(id => delete d.ws[id]); if (typeof SRS !== 'undefined' && SRS.removeWordIds) SRS.removeWordIds(ids); }
     if (kind === 'all') { Store.d = Store.defaults(); Store.d.settings.theme = d.settings.theme; }
     Store.flush(); buildWords(); applySettings(); Custom.c = null; this.show(); toast(`${T('ล้างข้อมูลแล้ว')}`, { icon: 'check' });
   }
@@ -779,6 +786,9 @@ const VIEWS = {
   practice: { el: 'v-practice', nav: 'practice', show: a => Custom.show(a[0]), title: `${T('ฝึกเอง')}` },
   mini: { el: 'v-mini', immersive: true, show: () => Mini.onShow(), need: () => !!Mini.s, title: 'Mini-games' },
   room: { el: 'v-room', nav: 'learn', show: a => typeof Room !== 'undefined' && Room.show(a[0]), title: L('ห้องดวล Beta', 'Duel Room Beta') },
+  srs: { el: 'v-srs', nav: 'practice', show: () => typeof SRS !== 'undefined' && SRS.showHub(), title: L('ระบบทวน 30 วัน SRS', '30-Day SRS') },
+  'srs-triage': { el: 'v-srs-triage', immersive: true, show: () => typeof SRS !== 'undefined' && SRS.showTriage(), need: () => typeof SRS !== 'undefined' && SRS.hasActiveTriage(), title: 'Fast Triage' },
+  'srs-play': { el: 'v-srs-play', immersive: true, show: () => typeof SRS !== 'undefined' && SRS.showPlay(), need: () => typeof SRS !== 'undefined' && SRS.hasPlaySession(), title: L('ทวนความจำ FSRS', 'FSRS Review') },
   play: { el: 'v-game', immersive: true, show: () => Game.onShow(), need: () => !!Game.s, title: `${T('แฟลชการ์ด')}` },
   dictation: { el: 'v-dictation', immersive: true, show: () => Dicta.onShow(), need: () => !!Dicta.s && !Dicta.s.done, title: '听写' },
   dsheet: { el: 'v-dsheet', immersive: true, show: () => DSheet.show(), need: () => !!Dicta.s && Dicta.s.done, title: `${T('ใบตรวจ')} 听写` },
@@ -837,6 +847,8 @@ Router.guard = h => {
   if (cur === '#/mini' && h !== '#/mini' && Mini.s && !Mini.s.finished) { Router.restore('#/mini'); Mini.quitAsk(); return false; }
   if (cur === '#/mini' && h !== '#/mini' && Mini.s && Mini.s.finished) { Mini.teardown(); Mini.s = null; }
   if (cur && cur.startsWith('#/room') && !h.startsWith('#/room') && typeof Room !== 'undefined' && Room.isActive()) { Room.disconnect(true); }
+  if (cur === '#/srs-triage' && h !== '#/srs-triage' && typeof SRS !== 'undefined') SRS.leaveTriage();
+  if (cur === '#/srs-play' && h !== '#/srs-play' && typeof SRS !== 'undefined') SRS.leavePlay();
   return true;
 };
 
@@ -896,6 +908,8 @@ function boot() {
     else if (currentView === 'v-room' && typeof Room !== 'undefined') Room.key(e);
     else if (currentView === 'v-dictation') Dicta.key(e);
     else if (currentView === 'v-book') Book.key(e);
+    else if (currentView === 'v-srs-triage' && typeof SRS !== 'undefined') SRS.triageKey(e);
+    else if (currentView === 'v-srs-play' && typeof SRS !== 'undefined') SRS.playKey(e);
     else if (e.key === '/' && currentView === 'v-dict') { e.preventDefault(); $('#qInput').focus(); }
   });
   let lastW = innerWidth;

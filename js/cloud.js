@@ -8,18 +8,65 @@
 const IDB = {
   db: null,
   DB_NAME: 'offy_v5_cloud_db',
+  DB_VER: 2,
   open() {
     if (this.db) return Promise.resolve(this.db);
     return new Promise((resolve) => {
       if (typeof indexedDB === 'undefined') { resolve(null); return; }
-      const req = indexedDB.open(this.DB_NAME, 1);
+      const req = indexedDB.open(this.DB_NAME, this.DB_VER);
       req.onupgradeneeded = e => {
         const db = e.target.result;
         if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
         if (!db.objectStoreNames.contains('word_packs')) db.createObjectStore('word_packs');
+        if (!db.objectStoreNames.contains('srs_logs')) {
+          const st = db.createObjectStore('srs_logs', { keyPath: 'id', autoIncrement: true });
+          st.createIndex('reviewed_at', 'reviewed_at', { unique: false });
+        }
       };
-      req.onsuccess = e => { this.db = e.target.result; resolve(this.db); };
+      req.onsuccess = e => {
+        this.db = e.target.result;
+        this.db.onversionchange = () => { try { this.db.close(); } catch (err) { } this.db = null; };
+        resolve(this.db);
+      };
       req.onerror = () => resolve(null);
+    });
+  },
+  async addLog(entry) {
+    const db = await this.open(); if (!db || !db.objectStoreNames.contains('srs_logs')) return false;
+    return new Promise(r => {
+      try {
+        const tx = db.transaction('srs_logs', 'readwrite');
+        tx.objectStore('srs_logs').add(entry);
+        tx.oncomplete = () => r(true);
+        tx.onerror = () => r(false);
+      } catch (e) { r(false); }
+    });
+  },
+  async getLogs(limit = 500) {
+    const db = await this.open(); if (!db || !db.objectStoreNames.contains('srs_logs')) return [];
+    return new Promise(r => {
+      try {
+        const out = [];
+        const tx = db.transaction('srs_logs', 'readonly');
+        const req = tx.objectStore('srs_logs').openCursor(null, 'prev');
+        req.onsuccess = e => {
+          const cur = e.target.result;
+          if (cur && out.length < limit) { out.push(cur.value); cur.continue(); }
+          else r(out);
+        };
+        req.onerror = () => r(out);
+      } catch (e) { r([]); }
+    });
+  },
+  async clearLogs() {
+    const db = await this.open(); if (!db || !db.objectStoreNames.contains('srs_logs')) return false;
+    return new Promise(r => {
+      try {
+        const tx = db.transaction('srs_logs', 'readwrite');
+        tx.objectStore('srs_logs').clear();
+        tx.oncomplete = () => r(true);
+        tx.onerror = () => r(false);
+      } catch (e) { r(false); }
     });
   },
   async get(store, key) {
@@ -261,12 +308,29 @@ const Cloud = {
       if (Object.keys(m).length) out.hskspec[col] = m;
     });
 
+    // 2e. Merge 30-day FSRS card states `srs` (keep all tracks regardless of Gate; newest last_review wins)
+    out.srs = { ...(a.srs || {}) };
+    Object.entries(b.srs || {}).forEach(([id, sb]) => {
+      if (!sb || typeof sb !== 'object') return;
+      const sa = out.srs[id];
+      if (!sa) { out.srs[id] = clone(sb); return; }
+      const lra = +sa.lr || 0, lrb = +sb.lr || 0;
+      if (lrb > lra) { out.srs[id] = clone(sb); return; }
+      if (lrb === lra) {
+        const tua = +sa.tu || 0, tub = +sb.tu || 0;
+        if (tub > tua || ((+sb.r || 0) > (+sa.r || 0))) out.srs[id] = clone(sb);
+      }
+    });
+    if (b.srsCfg && (!a.srsCfg || (+b.srsCfg.updatedAt || 0) > (+a.srsCfg.updatedAt || 0))) {
+      out.srsCfg = clone(b.srsCfg);
+    }
+
     // 3. Merge review queue
     out.review = Array.from(new Set([...(a.review || []), ...(b.review || [])]));
 
-    // 4. Merge customWords by hanzi
+    // 4. Merge customWords by hanzi + pinyin (preserves 多音字 & track metadata)
     const cwMap = new Map();
-    [...(a.customWords || []), ...(b.customWords || [])].forEach(w => { if (w && w.zh) cwMap.set(w.zh, w); });
+    [...(a.customWords || []), ...(b.customWords || [])].forEach(w => { if (w && w.zh) cwMap.set(`${w.zh}:${w.py || ''}`, w); });
     out.customWords = Array.from(cwMap.values());
 
     // 5. Merge sessions (deduplicate by ts)
@@ -541,9 +605,10 @@ const Cloud = {
     return true;
   },
 
-  /** 4) Build Magic QR Sync Link (contains compact progress snapshot + account token so scanning transfers immediately!) */
+  /** 4) Build Magic QR Sync Link (stays compact when customWords/SRS grows so QR never overflows) */
   getMagicSyncURL() {
     if (!this.user) return location.href.split('#')[0];
+    const base = location.href.split('?')[0].split('#')[0];
     const compact = {
       u: this.user.username,
       c: this.user.syncCode,
@@ -552,8 +617,10 @@ const Cloud = {
       r: Store.d ? Store.d.review : [],
       cw: Store.d ? Store.d.customWords : []
     };
-    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(compact))));
-    const base = location.href.split('?')[0].split('#')[0];
+    let encoded = btoa(unescape(encodeURIComponent(JSON.stringify(compact))));
+    if (encoded.length > 1400) {
+      encoded = btoa(unescape(encodeURIComponent(JSON.stringify({ u: this.user.username, c: this.user.syncCode }))));
+    }
     return `${base}?sync=${encodeURIComponent(encoded)}`;
   },
 

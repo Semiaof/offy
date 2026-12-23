@@ -7,7 +7,7 @@ const YR = LANG === 'en' ? 0 : 543;
 const dateLong = d => LANG === 'en' ? d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : `${TH_DAY_FULL[d.getDay()]} ${d.getDate()} ${TH_MONTH[d.getMonth()]} ${d.getFullYear() + 543}`;
 const dm = d => `${d.getDate()} ${TH_MONTH[d.getMonth()]}`;
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
-const stageLabel = (l, n) => `HSK ${l} · ${L('ด่าน', 'Stage')} ${n}`;
+const stageLabel = (l, n) => `${+l === 7 ? 'HSK 7–9' : `HSK ${l}`} · ${L('ด่าน', 'Stage')} ${n}`;
 const isGame = m => typeof MG !== 'undefined' && !!MG[m];
 const sessLabel = s => s.kind === 'stage' && s.lvl && s.stage ? (s.mode === 'dict' ? '听写 · ' : isGame(s.mode) ? gameName(s.mode) + ' · ' : '') + stageLabel(s.lvl, s.stage) : (isGame(s.mode) && s.label && !s.label.startsWith(gameName(s.mode)) ? `${gameName(s.mode)} · ${s.label}` : s.label);
 const modeName = k => ASK_NAME[k] || ANS_NAME[k] || (GAME_BY_ID[k] ? GAME_BY_ID[k].name : k);
@@ -74,6 +74,12 @@ const Home = {
     $('#heroBtn').onclick = () => Level.play(lvl, next);
     $('#rankBtn').onclick = () => Gami.openRanks();
     Scene.mount($('#scene'), rk.i);
+    const hs = $('#homeSrs');
+    if (hs && typeof SRS !== 'undefined') {
+      hs.innerHTML = SRS.bannerHTML();
+      const sb = $('[data-srs-go="daily"]', hs);
+      if (sb) sb.onclick = () => SRS.startPlay('daily');
+    }
 
     const goal = s.goal || 30, gp = clamp(t.cards / goal, 0, 1);
     $('#homeTrio').innerHTML = `
@@ -114,6 +120,17 @@ const Learn = {
   show() {
     const rb = $('#learnRoomBanner');
     if (rb) rb.innerHTML = typeof Room !== 'undefined' ? Room.bannerHTML() : '';
+    const lv7 = (typeof Gate === 'undefined' || Gate.open) && levelWords(7).length;
+    const lv7HTML = lv7 ? (() => {
+      const s = Stats.levelSummary(7);
+      return `<a class="lv" href="#/level/7" style="--c:var(--accent);--i:6">
+        <span class="lv-n hz">七</span>
+        <span class="lv-t"><b>HSK 7–9</b><small>${fmtNum(lv7)} ${L('คำ', 'words')} · ${s.stages} ${L('ด่าน', 'stages')}</small></span>
+        <span class="lv-pct">${s.pct}<small>%</small></span>
+        <span class="bar"><i data-w="${s.pct}%"></i></span>
+        <span class="lv-m"><span>${starsHTML(1, 13, 1)}${s.stars}/${s.maxStars}</span><span>${ic('mastered')}${L('จำแม่น', 'mastered')} ${fmtNum(s.mastered)}</span>${s.review ? `<span style="color:var(--bad)">${ic('repeat')}${L('ทบทวน', 'review')} ${s.review}</span>` : ''}</span>
+      </a>`;
+    })() : `<div class="lv off" style="--c:var(--muted)"><span class="lv-n hz">七</span><span class="lv-t"><b>HSK 7–9</b><small>${L('กำลังเตรียมคำศัพท์', 'Vocabulary in preparation')}</small></span><span class="lv-pct"></span></div>`;
     $('#lvGrid').innerHTML = LEVELS.map((l, i) => {
       const n = levelWords(l).length; if (!n) return '';
       const s = Stats.levelSummary(l);
@@ -124,7 +141,7 @@ const Learn = {
         <span class="bar"><i data-w="${s.pct}%"></i></span>
         <span class="lv-m"><span>${starsHTML(1, 13, 1)}${s.stars}/${s.maxStars}</span><span>${ic('mastered')}${L('จำแม่น', 'mastered')} ${fmtNum(s.mastered)}</span>${s.review ? `<span style="color:var(--bad)">${ic('repeat')}${L('ทบทวน', 'review')} ${s.review}</span>` : ''}</span>
       </a>`;
-    }).join('') + `<div class="lv off" style="--c:var(--muted)"><span class="lv-n hz">七</span><span class="lv-t"><b>HSK 7–9</b><small>${L('กำลังเตรียมคำศัพท์', 'Vocabulary in preparation')}</small></span><span class="lv-pct"></span></div>`;
+    }).join('') + lv7HTML;
     Fx.settle($('#lvGrid'));
   }
 };
@@ -139,7 +156,7 @@ const Level = {
     const s = Stats.levelSummary(l), next = Stats.suggestStage(l), n = s.stages;
     $('#v-level').style.setProperty('--c', lvlColor(l));
     $('#lvEyebrow').textContent = `${fmtNum(s.words)} ${L('คำ', 'words')} · ${n} ${L(`ด่าน ด่านละ ${STAGE_SIZE} คำ`, `stages of ${STAGE_SIZE} words`)}`;
-    $('#lvTitle').textContent = `HSK ${l}`; document.title = `HSK ${l} · Library of Limu`;
+    $('#lvTitle').textContent = l === 7 ? 'HSK 7–9' : `HSK ${l}`; document.title = `${l === 7 ? 'HSK 7–9' : `HSK ${l}`} · Library of Limu`;
     $('#lvSummary').innerHTML = `
       <div class="stat" style="--c:${lvlColor(l)}">${Fx.ring(s.pct / 100)}<span class="k">${L('ความคืบหน้า', 'Progress')}</span><b class="v"><span data-count="${s.pct}">0</span><small>%</small></b><span class="s">${fmtNum(s.known)}/${fmtNum(s.words)} ${L('คำ', 'words')}</span></div>
       <div class="stat"><span class="k">${L('ดาวที่เก็บได้', 'Stars')}</span><b class="v"><span data-count="${s.stars}">0</span><small>/${s.maxStars}</small></b><span class="s">${L('ผ่านแล้ว', 'cleared')} ${s.cleared}/${n}</span></div>
