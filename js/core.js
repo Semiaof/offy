@@ -88,7 +88,7 @@ function pyCompare(typed, target, strict) {
 }
 
 /* ---------- 3. vocabulary ---------- */
-const LEVELS = [1, 2, 3, 4, 5, 6];
+const LEVELS = [1, 2, 3, 4, 5, 6];      // 7 (= HSK 7–9) is added by five.js once its words are in
 const STAGE_SIZE = 10;
 const POS_ABBR = { noun: 'N', verb: 'V', adjective: 'Adj', adverb: 'Adv', pronoun: 'Pron', number: 'Num', classifier: 'CL', preposition: 'Prep', conjunction: 'Conj', auxiliary: 'Aux', particle: 'Part', interjection: 'Int', phrase: 'Phr', prefix: 'Pref', suffix: 'Suf', custom: 'My' };
 const POS_KEY = { noun: 'n', verb: 'v', adjective: 'adj', adverb: 'adv', pronoun: 'pron', number: 'num', classifier: 'm', preposition: 'prep', conjunction: 'conj', auxiliary: 'part', particle: 'part', interjection: 'int' };
@@ -179,6 +179,7 @@ const Store = {
     if (d.srsCfg && typeof d.srsCfg !== 'object') d.srsCfg = null;
     if (!d.legacy || typeof d.legacy !== 'object') d.legacy = { days: {} };
     if (!d.legacy.days) d.legacy.days = {};
+    memRebase(d);
     return d;
   },
   load() {
@@ -246,6 +247,27 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) Store
 
 /* ---------- 5. stats model + spaced review ---------- */
 const SRS_DAYS = [0, 1, 3, 7, 14, 30];        // days until a word comes back, by streak box
+/** One answer on a word's memory x = { b: box, t: last answer }. The box climbs at most once a day, so box 2 ("mastered")
+    means right on two different days with no miss in between. Returns true when the box or its due date changed. */
+function memStep(x, ok, ts) {
+  if (!ok) { x.b = 0; x.t = ts; return true; }
+  const again = x.b >= 1 && x.t && ymd(new Date(x.t)) === ymd(new Date(ts));
+  if (!again) x.b = Math.min(5, (x.b || 0) + 1);
+  x.t = ts; return !again;
+}
+/** Once per saved file (d.mem = 2): boxes earned under the old rule (every right answer counted, even seconds apart) are worked
+    out again from the saved rounds. A box is only ever lowered; words with no saved round keep theirs; answers are untouched. */
+function memRebase(d) {
+  if (d.mem === 2) return d;
+  const by = {}, each = fn => rounds.forEach(s => (s.words || []).forEach(([id, ok]) => { if (ok !== null && ok !== undefined && d.ws[id]) fn(id, !!ok, s.ts); }));
+  const rounds = (d.sessions || []).filter(s => s && !s.lg && s.ts).sort((a, b) => a.ts - b.ts);
+  each((id, ok) => { const r = by[id] || (by[id] = { n: 0, c: 0, b: 0, t: 0, a: 0 }); r.n++; if (ok) r.c++; });
+  Object.entries(by).forEach(([id, r]) => { const w = d.ws[id]; if ((w.s || 0) > r.n && (w.c || 0) > r.c) r.b = 1; });      // right before the saved rounds begin
+  each((id, ok, ts) => { const r = by[id]; if (memStep(r, ok, ts)) r.a = ts; });
+  Object.entries(by).forEach(([id, r]) => { const w = d.ws[id]; if (r.b < (w.b || 0)) { w.b = r.b; w.d = (r.a || r.t) + SRS_DAYS[r.b] * DAY; } });
+  d.mem = 2; return d;
+}
+const FULL_ROUNDS = 1500;      // the newest rounds keep every word; older ones keep their totals only (small, and never deleted)
 const Stats = {
   status(id) {
     if (Store.d.review.includes(id)) return 'review';
@@ -254,6 +276,8 @@ const Stats = {
     return ws.b >= 2 ? 'mastered' : 'learning';
   },
   dueAt(ws) { return ws.d || ((ws.t || 0) + SRS_DAYS[clamp(ws.b || 0, 0, 5)] * DAY); },
+  /** mastered once, but its interval is over: time to check it again */
+  overdue(id) { const ws = Store.d.ws[id]; return !!ws && ws.b >= 2 && this.dueAt(ws) <= Date.now() && !Store.d.review.includes(id); },
   /** words to revise now: everything answered wrong + remembered words whose interval has passed */
   reviewIds() {
     const d = Store.d, now = Date.now(), out = [], seen = new Set();
@@ -270,16 +294,16 @@ const Stats = {
       return;
     }
     const ws = d.ws[id] || (d.ws[id] = { s: 0, c: 0, w: 0, b: 0, t: 0 });
-    ws.s++; ws.t = ts;
-    if (ok) { ws.c++; ws.b = Math.min(5, (ws.b || 0) + 1); ws.d = ts + SRS_DAYS[ws.b] * DAY; d.review = d.review.filter(x => x !== id); }
-    else { ws.w++; ws.b = 0; ws.d = ts; if (!d.review.includes(id)) d.review.push(id); }
+    ws.s++; if (memStep(ws, ok, ts)) ws.d = ts + SRS_DAYS[ws.b] * DAY;
+    if (ok) { ws.c++; d.review = d.review.filter(x => x !== id); }
+    else { ws.w++; if (!d.review.includes(id)) d.review.push(id); }
   },
   record(sess) {
     const d = Store.d;
     sess.id = sess.id || ('s' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
     sess.words.forEach(([id, ok]) => { if (ok !== null && ok !== undefined) this.applyWord(id, !!ok, sess.ts); });
     d.sessions.push(sess);
-    if (d.sessions.length > 1500) d.sessions.splice(0, d.sessions.length - 1500);
+    for (let i = d.sessions.length - FULL_ROUNDS - 1; i >= 0; i--) { const s = d.sessions[i]; if (s.words && s.words.length) { s.words = []; s.slim = 1; } }
     let best = null;
     if (sess.kind === 'stage' && !sess.partial) {
       const key = `${sess.lvl}-${sess.stage}`;
@@ -308,10 +332,10 @@ const Stats = {
   },
   levelSummary(l) {
     const words = levelWords(l), n = l === 'C' ? 0 : stageCount(l);
-    let stars = 0, cleared = 0, known = 0, mastered = 0, learning = 0, review = 0;
+    let stars = 0, cleared = 0, known = 0, mastered = 0, due = 0, learning = 0, review = 0;
     for (let i = 1; i <= n; i++) { const s = this.stage(l, i); if (s) { stars += s.stars; if (s.plays) cleared++; known += this.stageBest(l, i); } }
-    words.forEach(w => { const st = this.status(w.id); if (st === 'mastered') mastered++; else if (st === 'review') review++; else if (st !== 'new') learning++; });
-    return { words: words.length, stages: n, stars, maxStars: n * 3, cleared, known, pct: words.length ? Math.round(known / words.length * 100) : 0, mastered, learning, review };
+    words.forEach(w => { const st = this.status(w.id); if (st === 'mastered') { if (this.overdue(w.id)) due++; else mastered++; } else if (st === 'review') review++; else if (st !== 'new') learning++; });
+    return { words: words.length, stages: n, stars, maxStars: n * 3, cleared, known, pct: words.length ? Math.round(known / words.length * 100) : 0, mastered, due, learning, review };
   },
   /** all activity days (sessions + legacy) as map ymd -> {ms, cards, correct, sessions} */
   days() {
@@ -619,15 +643,15 @@ const Charts = {
   },
   hits(f, tips) { return tips.map((t, i) => t ? `<rect class="hit" x="${f.xs[i]}" y="${f.padT}" width="${f.ws[i]}" height="${f.ih}" rx="6" data-tip="${esc(t)}"/>` : '').join(''); },
   /** puts the chart on the page: fixed value axis on the left, the plot beside it. A plot wider than the card starts at its
-      newest column and can be swiped, scrolled, dragged with the mouse or moved with the arrow keys. */
-  mount(el, f, inner) {
-    const old = el.querySelector('.ch-scroll'), fromEnd = old ? old.scrollWidth - old.clientWidth - old.scrollLeft : 0;
+      newest column (start: at its first one, for charts that look ahead) and can be swiped, scrolled, dragged with the mouse or moved with the arrow keys. */
+  mount(el, f, inner, start = false) {
+    const old = el.querySelector('.ch-scroll'), left = old ? old.scrollLeft : 0, fromEnd = old ? old.scrollWidth - old.clientWidth - old.scrollLeft : 0;
     el.innerHTML = `<svg class="ch-y" width="${f.padL}" height="${f.h}" viewBox="0 0 ${f.padL} ${f.h}" aria-hidden="true">${f.ax}</svg>
       <div class="ch-scroll" style="margin-left:${f.padL}px"${f.scroll ? ' tabindex="0"' : ''}><svg width="${f.W}" height="${f.h}" viewBox="0 0 ${f.W} ${f.h}" role="img">${f.g}${inner}</svg></div>`;
     if (!f.scroll) return;
     const sc = el.querySelector('.ch-scroll');
     const edge = () => { const end = sc.scrollWidth - sc.clientWidth; sc.classList.toggle('more-l', sc.scrollLeft > 2); sc.classList.toggle('more-r', sc.scrollLeft < end - 2); };
-    sc.scrollLeft = Math.max(0, sc.scrollWidth - sc.clientWidth - fromEnd); edge();
+    sc.scrollLeft = start ? left : Math.max(0, sc.scrollWidth - sc.clientWidth - fromEnd); edge();
     sc.addEventListener('scroll', () => { edge(); Tip.hide(); }, { passive: true });
     sc.addEventListener('keydown', e => { const d = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (!d) return; e.preventDefault(); sc.scrollLeft += d * 96; });
     let drag = null;
@@ -643,13 +667,13 @@ const Charts = {
   },
   rbar(x, y, w, h, r, base) { r = Math.min(r, w / 2, h); return `M${x},${base} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${base} Z`; },
   /** data: [{label, v, tip}] */
-  bars(el, data, { h = 150, color = '', minStep = 0 } = {}) {
+  bars(el, data, { h = 150, color = '', minStep = 0, start = false } = {}) {
     const max = this.nice(Math.max(1, ...data.map(d => d.v)));
-    const f = this.frame(el, data.map(d => d.label), h, max, '', { minStep });
+    const f = this.frame(el, data.map(d => d.label), h, max, '', { minStep, prio: start ? data.map((_, i) => !i) : null });
     const bw = Math.max(2, Math.min(30, f.step * .68)), base = f.padT + f.ih;
     let b = '';
     data.forEach((d, i) => { if (!d.v) return; const bh = Math.max(3, d.v / max * f.ih); b += `<path class="barm" style="--i:${i}${color ? `;--c:${color}` : ''}" d="${this.rbar(f.x(i) - bw / 2, base - bh, bw, bh, 5, base)}"/>`; });
-    this.mount(el, f, b + this.hits(f, data.map(d => d.tip)));
+    this.mount(el, f, b + this.hits(f, data.map(d => d.tip)), start);
   },
   /** the name tag shown over a pointed-at / tapped mark: just the series' name (in its colour) and its value */
   TAG: '<g class="bl"><rect rx="9"/><text class="bl-a" text-anchor="middle"></text><text class="bl-b" text-anchor="middle"></text></g>',

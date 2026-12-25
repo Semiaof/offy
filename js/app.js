@@ -162,7 +162,7 @@ const Custom = {
     $('#cCreate').onclick = () => this.create();
   },
   catList() {
-    const list = LEVELS.filter(l => levelWords(l).length).map(l => ({ k: String(l), name: `HSK ${l}`, n: levelWords(l).length }));
+    const list = LEVELS.filter(l => levelWords(l).length).map(l => ({ k: String(l), name: lvlName(l), n: levelWords(l).length }));
     if (levelWords('C').length) list.push({ k: 'C', name: `${T('คำของฉัน')}`, n: levelWords('C').length });
     return list;
   },
@@ -216,7 +216,7 @@ const Custom = {
       if (k === 'C') return `<div class="stage-group"><div class="gh" style="--c:var(--hskC)"><span class="dot"></span>${T('คำของฉัน')}<span class="badge">${levelWords('C').length} ${T('คำ · ใช้ทั้งหมด')}</span></div></div>`;
       const n = stageCount(+k), on = new Set(c.stages[k] || []);
       let chips = ''; for (let i = 1; i <= n; i++) chips += `<button type="button" class="${on.has(i) ? 'on' : ''}" data-k="${k}" data-n="${i}">${i}</button>`;
-      return `<div class="stage-group"><div class="gh" style="--c:${lvlColor(+k)}"><span class="dot"></span>HSK ${k}<span class="badge">${on.size}/${n} ${T('ด่าน')}</span><span class="sp"></span>
+      return `<div class="stage-group"><div class="gh" style="--c:${lvlColor(+k)}"><span class="dot"></span>${lvlName(+k)}<span class="badge">${on.size}/${n} ${T('ด่าน')}</span><span class="sp"></span>
         <button class="btn sm ghost" data-allk="${k}">${T('ทั้งหมด')}</button><button class="btn sm ghost" data-nonek="${k}">${T('ล้าง')}</button></div>
         <div class="stage-chips">${chips}</div></div>`;
     }).join('');
@@ -325,7 +325,7 @@ const Custom = {
     if (c.type === 'flash') { c.answer = Math.random() < 0.6 ? 'quiz' : 'self'; c.ask = ['zh', 'zh', 'mean', 'listen'][Math.floor(Math.random() * 4)]; }
     c.picked = [];
     this.render();
-    toast(`${T('สุ่มให้แล้ว')}: HSK ${k} ${T('ด่าน')} ${compactRange(c.stages[k])} · ${c.count} ${T('คำ')}`, { icon: 'shuffle' });
+    toast(`${T('สุ่มให้แล้ว')}: ${lvlName(+k)} ${T('ด่าน')} ${compactRange(c.stages[k])} · ${c.count} ${T('คำ')}`, { icon: 'shuffle' });
   },
   create() {
     const { words, label } = this.build();

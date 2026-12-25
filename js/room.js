@@ -340,7 +340,7 @@ const Room = (() => {
 
   /* ---- Full Deck Builder (mirrors #v-practice Custom) & Gate-safe helpers ---- */
   function catList() {
-    const list = LEVELS.filter(l => levelWords(l).length).map(l => ({ k: String(l), name: `HSK ${l}`, n: levelWords(l).length }));
+    const list = LEVELS.filter(l => levelWords(l).length).map(l => ({ k: String(l), name: lvlName(l), n: levelWords(l).length }));
     if (levelWords('C').length) list.push({ k: 'C', name: L('คำของฉัน', 'My words'), n: levelWords('C').length });
     return list;
   }
@@ -1304,7 +1304,7 @@ const Room = (() => {
           const n = stageCount(+k), on = new Set(c.stages[k] || []);
           let chips = '';
           for (let i = 1; i <= n; i++) chips += `<button type="button" class="${on.has(i) ? 'on' : ''}" data-k="${k}" data-n="${i}">${i}</button>`;
-          return `<div class="stage-group"><div class="gh" style="--c:${lvlColor(+k)}"><span class="dot"></span>HSK ${k}<span class="badge">${on.size}/${n} ${L('ด่าน', 'stages')}</span><span class="sp"></span>
+          return `<div class="stage-group"><div class="gh" style="--c:${lvlColor(+k)}"><span class="dot"></span>${lvlName(+k)}<span class="badge">${on.size}/${n} ${L('ด่าน', 'stages')}</span><span class="sp"></span>
             <button type="button" class="btn sm ghost" data-allk="${k}">${T('ทั้งหมด')}</button><button type="button" class="btn sm ghost" data-nonek="${k}">${T('ล้าง')}</button></div>
             <div class="stage-chips">${chips}</div></div>`;
         }).join('');
@@ -1419,7 +1419,7 @@ const Room = (() => {
     const pm = $('#rmPasteMsg'); if (pm) pm.textContent = '';
     renderLobbySearch();
     renderDeckControls();
-    toast(`${L('สุ่มสำรับให้แล้ว', 'Randomized')}: HSK ${k} ${L('ด่าน', 'st.')} ${compactRange(c.stages[k])}`, { icon: 'shuffle' });
+    toast(`${L('สุ่มสำรับให้แล้ว', 'Randomized')}: ${lvlName(+k)} ${L('ด่าน', 'st.')} ${compactRange(c.stages[k])}`, { icon: 'shuffle' });
   }
 
   function importCustomDeck() {

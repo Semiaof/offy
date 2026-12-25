@@ -232,6 +232,8 @@ const Cloud = {
   merge(a, b) {
     if (!a) return clone(b);
     if (!b) return clone(a);
+    // both sides under the same memory rule first: a copy still on the old one must not raise the boxes again
+    a = memRebase({ ...a, ws: clone(a.ws || {}) }); b = memRebase({ ...b, ws: clone(b.ws || {}) });
     const out = clone(a);
 
     // 1. Merge stages (highest stars, highest pct, sum/max plays, latest ts)
@@ -257,7 +259,7 @@ const Cloud = {
         s: (+wb.t || 0) >= (+wa.t || 0) ? (+wb.s ?? +wa.s) : (+wa.s ?? +wb.s),
         c: Math.max(+wa.c || 0, +wb.c || 0),
         w: Math.max(+wa.w || 0, +wb.w || 0),
-        b: Math.max(+wa.b || 0, +wb.b || 0),
+        b: +((+wb.t || 0) >= (+wa.t || 0) ? wb : wa).b ? Math.max(+wa.b || 0, +wb.b || 0) : 0,      // a miss on the newer side counts
         t: Math.max(+wa.t || 0, +wb.t || 0)
       };
     });
@@ -335,7 +337,7 @@ const Cloud = {
 
     // 5. Merge sessions (deduplicate by ts)
     const sMap = new Map();
-    [...(a.sessions || []), ...(b.sessions || [])].forEach(s => { if (s && s.ts) sMap.set(s.ts, s); });
+    [...(a.sessions || []), ...(b.sessions || [])].forEach(s => { if (s && s.ts && !(s.slim && sMap.has(s.ts))) sMap.set(s.ts, s); });      // the copy that still has its words wins
     out.sessions = Array.from(sMap.values()).sort((x, y) => x.ts - y.ts);
 
     // 6. Merge XP & Seals

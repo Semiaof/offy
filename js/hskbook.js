@@ -426,7 +426,7 @@
 
     const acts = `<div class="hb-acts">
       <button type="button" class="hb-act" data-hbdict-lv="${lvNum}">${icn('vocab')}${esc(L(`เปิดคำศัพท์ HSK ${curLv} ในคลังคำ`, `Open HSK ${curLv} in Dictionary`))}</button>
-      ${lvNum <= 6 ? `<button type="button" class="hb-act soft" data-hbgo="/level/${lvNum}">${icn('pad')}${esc(L(`เล่นด่านฝึก HSK ${curLv}`, `Play HSK ${curLv} Stages`))}</button>` : ''}
+      ${lvNum <= 6 || levelWords(7).length ? `<button type="button" class="hb-act soft" data-hbgo="/level/${lvNum}">${icn('pad')}${esc(L(`เล่นด่านฝึก HSK ${curLv}`, `Play HSK ${curLv} Stages`))}</button>` : ''}
       <button type="button" class="hb-act soft" data-hbgram="${lvNum}">${icn('book')}${esc(L(`เรียนไวยากรณ์ HSK ${curLv} (VOL. 06)`, `Study HSK ${curLv} Grammar (VOL. 06)`))}</button>
       <button type="button" class="hb-act soft" data-hbtab="tasks">${icn('check')}${esc(L('เช็กลิสต์ Can-Do', 'Can-Do Checklist'))}</button>
       <button type="button" class="hb-act soft" data-hbtab="writing">${icn('pen')}${esc(L(`ฝึกอักษรเขียนมือ (${wp.total})`, `Handwriting Chars (${wp.total})`))}</button>
@@ -737,7 +737,7 @@
         <div class="hb-bar"><i style="width:${pct(vp.done, vp.total)}%;background:#2c8259"></i></div>
         <div class="hb-acts">
           <button type="button" class="hb-act" data-hbdict-lv="${curLv === 'all' ? 'all' : lvNum}">${icn('vocab')}${esc(L('เปิดคลังคำศัพท์', 'Open Dictionary'))}</button>
-          ${curLv !== 'all' && lvNum <= 6 ? `<button type="button" class="hb-act soft" data-hbgo="/level/${lvNum}">${icn('pad')}${esc(L('เล่นด่านคำศัพท์', 'Play Vocab Stages'))}</button>` : ''}
+          ${curLv !== 'all' && (lvNum <= 6 || levelWords(7).length) ? `<button type="button" class="hb-act soft" data-hbgo="/level/${lvNum}">${icn('pad')}${esc(L('เล่นด่านคำศัพท์', 'Play Vocab Stages'))}</button>` : ''}
         </div>
       </article>
 
@@ -1011,7 +1011,7 @@
     if (ds.hbdictTopic) {
       sfx('tap');
       const lvN = ds.hbdictLv ? +ds.hbdictLv : null;
-      Dict.preset = Object.assign({ topic: ds.hbdictTopic, _five: true }, lvN && lvN <= 6 ? { lvl: lvN } : { lvl: 'all' });
+      Dict.preset = Object.assign({ topic: ds.hbdictTopic, _five: true }, lvN && lvN <= 7 ? { lvl: String(lvN) } : { lvl: 'all' });
       Router.go('/dict');
       return;
     }
@@ -1021,12 +1021,12 @@
       if (v === '7' && typeof FIVE !== 'undefined' && FIVE.loadRef && !FIVE.refLoaded) {
         FIVE.loadRef().then(() => {
           if (typeof F5REF !== 'undefined' && !F5REF.list.length) F5REF.build();
-          Dict.preset = { lvl: 7 };
+          Dict.preset = { lvl: '7' };
           Router.go('/dict');
         }).catch(() => { Dict.preset = {}; Router.go('/dict'); });
         return;
       }
-      Dict.preset = v === 'all' ? {} : { lvl: +v };
+      Dict.preset = v === 'all' ? {} : { lvl: String(+v) };
       Router.go('/dict');
       return;
     }

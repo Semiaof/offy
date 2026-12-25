@@ -162,6 +162,8 @@ function fold5(s) { return String(s || '').toLowerCase().normalize('NFD').replac
     w._t1 = [...new Set(tIds.map(tid => tDict[tid] && tDict[tid][1]).filter(Boolean))];
     w._quiz = f.q || (f.senses ? [...new Set(f.senses.flatMap(m => m.quiz || []))] : []);
   });
+  // HSK 7–9 joins every level list (stats, decks, rooms) only when its words are loaded; locked = no rows = no level
+  if (!LEVELS.includes(7) && RAW_WORDS.some(w => w.lvl === 7)) LEVELS.push(7);
   if (typeof WORDS !== 'undefined' && WORDS.length && typeof Store !== 'undefined' && Store.d) buildWords();
 })();
 
@@ -350,7 +352,7 @@ function f5meaning(f) {
     const mainL = f5mainFor(m), rows = FIVE.L5.filter(l => l === 'zh' || f5has(m, l));
     const alts = s.lExtra.filter(l => l !== mainL && f5has(m, l)).map(l => `<div><dt>${FIVE.SHORT[l]}</dt><dd ${f5L(l)}>${f5text(m, l)}</dd></div>`).join('');
     return `<article class="f-sense" style="--i:${i}">
-      <div class="f-sh">${many ? `<span class="f-n">${i + 1}</span>` : ''}<span class="f-pos">${f5cls(m.cls.zh)}</span>${m.lvl !== f.lvl ? `<span class="f-lv">HSK ${esc(m.lvl)}</span>` : ''}</div>
+      <div class="f-sh">${many ? `<span class="f-n">${i + 1}</span>` : ''}<span class="f-pos">${f5cls(m.cls.zh)}</span>${m.lvl !== f.lvl ? `<span class="f-lv">HSK ${esc(m.lvl === 7 ? '7–9' : m.lvl)}</span>` : ''}</div>
       <p class="f-main" ${f5L(mainL)}>${f5text(m, mainL)}</p>
       ${ex === 'zh' ? `<p class="f-def" lang="zh-Hans">${esc(m.zh)}</p>` : ''}
       ${alts ? `<dl class="f-alt">${alts}</dl>` : ''}

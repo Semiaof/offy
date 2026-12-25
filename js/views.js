@@ -131,7 +131,7 @@ const Learn = {
         <span class="lv-m"><span>${starsHTML(1, 13, 1)}${s.stars}/${s.maxStars}</span><span>${ic('mastered')}${L('จำแม่น', 'mastered')} ${fmtNum(s.mastered)}</span>${s.review ? `<span style="color:var(--bad)">${ic('repeat')}${L('ทบทวน', 'review')} ${s.review}</span>` : ''}</span>
       </a>`;
     })() : `<div class="lv off" style="--c:var(--muted)"><span class="lv-n hz">七</span><span class="lv-t"><b>HSK 7–9</b><small>${L('กำลังเตรียมคำศัพท์', 'Vocabulary in preparation')}</small></span><span class="lv-pct"></span></div>`;
-    $('#lvGrid').innerHTML = LEVELS.map((l, i) => {
+    $('#lvGrid').innerHTML = LEVELS.filter(l => l !== 7).map((l, i) => {
       const n = levelWords(l).length; if (!n) return '';
       const s = Stats.levelSummary(l);
       return `<a class="lv" href="#/level/${l}" style="--c:${lvlColor(l)};--i:${i}">
@@ -160,14 +160,14 @@ const Level = {
     $('#lvSummary').innerHTML = `
       <div class="stat" style="--c:${lvlColor(l)}">${Fx.ring(s.pct / 100)}<span class="k">${L('ความคืบหน้า', 'Progress')}</span><b class="v"><span data-count="${s.pct}">0</span><small>%</small></b><span class="s">${fmtNum(s.known)}/${fmtNum(s.words)} ${L('คำ', 'words')}</span></div>
       <div class="stat"><span class="k">${L('ดาวที่เก็บได้', 'Stars')}</span><b class="v"><span data-count="${s.stars}">0</span><small>/${s.maxStars}</small></b><span class="s">${L('ผ่านแล้ว', 'cleared')} ${s.cleared}/${n}</span></div>
-      <div class="stat"><span class="k">${L('จำแม่นแล้ว', 'Mastered')}</span><b class="v"><span data-count="${s.mastered}">0</span><small>${L('คำ', 'words')}</small></b><span class="s">${L('กำลังเรียน', 'learning')} ${s.learning + s.review}</span></div>`;
+      <div class="stat"><span class="k">${L('จำแม่นแล้ว', 'Mastered')}</span><b class="v"><span data-count="${s.mastered}">0</span><small>${L('คำ', 'words')}</small></b><span class="s">${s.due ? `${L('ถึงเวลาทวน', 'due again')} ${fmtNum(s.due)} · ` : ''}${L('กำลังเรียน', 'learning')} ${s.learning + s.review}</span></div>`;
     const rv = Store.d.review.filter(id => BY_ID.get(id) && BY_ID.get(id).lvl === l);
     $('#lvActions').innerHTML = `<button class="btn primary" id="stNext">${ic('play')}${L('ด่านแนะนำ', 'Suggested stage')} (${next})</button>
       <button class="btn" id="stRand">${ic('shuffle')}${L('สุ่ม 20 คำ', 'Random 20')}</button>
       ${rv.length ? `<button class="btn danger" id="stRev">${ic('repeat')}${L('ทบทวนคำผิด', 'Review mistakes')} (${rv.length})</button>` : ''}`;
     $('#stNext').onclick = () => this.open(next);
-    $('#stRand').onclick = () => Game.start({ words: shuffle(levelWords(l)).slice(0, 20), title: `HSK ${l} · ${L('สุ่ม 20 คำ', 'Random 20')}`, kind: 'random', back: `/level/${l}` });
-    if (rv.length) $('#stRev').onclick = () => Game.start({ words: rv.map(id => BY_ID.get(id)), title: `HSK ${l} · ${L('ทบทวนคำผิด', 'Review mistakes')}`, kind: 'review', back: `/level/${l}` });
+    $('#stRand').onclick = () => Game.start({ words: shuffle(levelWords(l)).slice(0, 20), title: `${lvlName(l)} · ${L('สุ่ม 20 คำ', 'Random 20')}`, kind: 'random', back: `/level/${l}` });
+    if (rv.length) $('#stRev').onclick = () => Game.start({ words: rv.map(id => BY_ID.get(id)), title: `${lvlName(l)} · ${L('ทบทวนคำผิด', 'Review mistakes')}`, kind: 'review', back: `/level/${l}` });
     this.drawMap();
     $('#stageMap').onclick = e => { const b = e.target.closest('[data-stage]'); if (b) this.open(+b.dataset.stage); };
     Fx.settle($('#lvSummary'));
@@ -252,6 +252,7 @@ const ASK_NAME = { zh: L('字 → ความหมาย', '字 → meaning'),
 const ANS_NAME = { quiz: L('4 ตัวเลือก', 'Multiple choice'), self: L('พลิกตรวจเอง', 'Self-check'), draw: L('听写 เขียนบนจอ', 'Dictation · handwriting'), type: L('听写 พิมพ์พินอิน', 'Dictation · typed pinyin'), paper: L('听写 กระดาษ', 'Dictation · paper') };
 const BOX_NAME = [L('ต้องทวน', 'Relearn'), L('1 วัน', '1 day'), L('3 วัน', '3 days'), L('7 วัน', '7 days'), L('14 วัน', '14 days'), L('30 วัน', '30 days')];
 Object.assign(EN_DICT, { 'วันนี้': 'Today' });           // the "today" range button in index.html
+const FEW = 30;      // below this many answers an accuracy still swings a lot: shown faded, and no remark is drawn from it
 const StatsView = {
   range: 30, tab: 'over', pmode: 'line', hidden: new Set(), day: null, histMode: 'all', histN: 15, openLv: null, _bk: null, _c: null,
   init() {
@@ -303,20 +304,33 @@ const StatsView = {
   },
   /** every answer ever saved, oldest first, with the memory box the word sat in beforehand */
   answers() {
-    const box = {}, out = [], mast = {};
+    const box = {}, last = {}, out = [], mast = {};
+    // rounds older than the newest 1,500 keep no words: a word answered more often than the saved rounds show was met back then
+    if (Store.d.sessions.some(s => s.slim)) {
+      const n = {}; Store.d.sessions.forEach(s => (s.words || []).forEach(([id, ok]) => { if (ok !== null && ok !== undefined) n[id] = (n[id] || 0) + 1; }));
+      Object.entries(Store.d.ws).forEach(([id, w]) => { if ((w.s || 0) > (n[id] || 0)) box[id] = 2; });
+    }
     [...Store.d.sessions].sort((a, b) => a.ts - b.ts).forEach(s => {
       if (s.lg) return;
       (s.words || []).forEach(([id, ok, ms]) => {
         if (ok === null || ok === undefined) return;
         const w = BY_ID.get(id); if (!w) return;
         out.push({ id, w, ok: !!ok, ms: ms || 0, ts: s.ts, mode: s.mode, ask: s.mode === 'dict' ? null : isGame(s.mode) ? s.mode : (s.ask || 'zh'), ans: s.mode === 'dict' ? (s.sub || 'draw') : isGame(s.mode) ? s.mode : (s.answer || 'quiz'), box: box[id] || 0, first: !(id in box) });
-        box[id] = ok ? Math.min(5, (box[id] || 0) + 1) : 0;
-        if (box[id] === 2 && ok) mast[id] = s.ts; else if (!ok) delete mast[id];
+        const x = { b: box[id] || 0, t: last[id] || 0 }, up = memStep(x, !!ok, s.ts); box[id] = x.b; last[id] = x.t;
+        if (up && ok && x.b === 2) mast[id] = s.ts; else if (!ok) delete mast[id];
       });
     });
     return { list: out, mast };
   },
   agg(list) { const n = list.length, ok = list.filter(a => a.ok).length, timed = list.filter(a => a.ms > 0); return { n, ok, acc: pct(ok, n), ms: timed.length ? timed.reduce((a, x) => a + x.ms, 0) / timed.length : 0, fresh: list.filter(a => a.first).length }; },
+  /** when a level will be done. A date only from a real pace (a week or more, 20+ words, within a year); otherwise what it takes per day */
+  pace(gain, left, pd) {
+    const days = Math.ceil(left / (gain / pd));
+    if (pd >= 7 && gain >= 20 && days <= 365) return L(`จบในราว ${fmtNum(days)} วัน`, `done in ~${fmtNum(days)} days`);
+    const goal = [[90, L('3 เดือน', '3 months')], [180, L('6 เดือน', '6 months')], [365, L('1 ปี', 'a year')]].find(([n]) => left / n <= 20);
+    const rest = L(`เหลือ ${fmtNum(left)} คำ`, `${fmtNum(left)} words left`);
+    return goal ? `${rest} · ${L(`วันละ ${Math.ceil(left / goal[0])} คำ จบใน ${goal[1]}`, `${Math.ceil(left / goal[0])} a day = done in ${goal[1]}`)}` : rest;
+  },
   /** "+12%" against the period before */
   delta(cur, prev, { pp = false, lowGood = false } = {}) {
     if (!this.range || prev === null || prev === undefined || (!prev && !cur)) return '';
@@ -409,21 +423,21 @@ const StatsView = {
     if (src.length < 20) return out;
     const slot = ['00–04', '04–08', '08–12', '12–16', '16–20', '20–24'], bySlot = slot.map(() => []);
     src.forEach(a => bySlot[Math.floor(new Date(a.ts).getHours() / 4)].push(a));
-    const sl = bySlot.map((x, i) => ({ i, ...this.agg(x) })).filter(x => x.n >= 15).sort((a, b) => b.acc - a.acc);
+    const sl = bySlot.map((x, i) => ({ i, ...this.agg(x) })).filter(x => x.n >= FEW).sort((a, b) => b.acc - a.acc);
     if (sl.length >= 2 && sl[0].acc - sl[sl.length - 1].acc >= 4) out.push(['clock', L(`คุณแม่นที่สุดช่วง <b>${slot[sl[0].i]} น.</b> (${sl[0].acc}%) และพลาดมากสุดช่วง ${slot[sl[sl.length - 1].i]} น. (${sl[sl.length - 1].acc}%)`, `You are sharpest at <b>${slot[sl[0].i]}</b> (${sl[0].acc}%) and weakest at ${slot[sl[sl.length - 1].i]} (${sl[sl.length - 1].acc}%)`)]);
     const pos = {}; src.forEach(a => (pos[a.w._pk] = pos[a.w._pk] || []).push(a));
-    const ps = Object.entries(pos).map(([k, x]) => ({ k, ...this.agg(x) })).filter(x => x.n >= 15).sort((a, b) => a.acc - b.acc);
+    const ps = Object.entries(pos).map(([k, x]) => ({ k, ...this.agg(x) })).filter(x => x.n >= FEW).sort((a, b) => a.acc - b.acc);
     if (ps.length >= 2 && ps[ps.length - 1].acc - ps[0].acc >= 5) out.push(['info', L(`<b>${POS_NAME[ps[0].k] || ps[0].k}</b> เป็นชนิดคำที่พลาดบ่อยสุด (${ps[0].acc}%) ส่วน ${POS_NAME[ps[ps.length - 1].k]} แม่นสุด (${ps[ps.length - 1].acc}%)`, `<b>${POS_NAME[ps[0].k] || ps[0].k}</b> trips you up most (${ps[0].acc}%); ${POS_NAME[ps[ps.length - 1].k]} is your strongest (${ps[ps.length - 1].acc}%)`)]);
     const len = {}; src.forEach(a => { const k = Math.min(3, a.w._len); (len[k] = len[k] || []).push(a); });
     const l1 = len[1] && this.agg(len[1]), l2 = len[2] && this.agg(len[2]);
-    if (l1 && l2 && l1.n >= 15 && l2.n >= 15 && Math.abs(l1.acc - l2.acc) >= 5) out.push(['cards', l1.acc < l2.acc ? L(`คำตัวเดียวยากกว่าคำ 2 ตัวสำหรับคุณ (${l1.acc}% เทียบกับ ${l2.acc}%) เพราะไม่มีตัวข้างเคียงช่วยเดา`, `Single characters are harder for you than two-character words (${l1.acc}% vs ${l2.acc}%) — no neighbour to lean on`) : L(`คำ 2 ตัวยากกว่าคำตัวเดียวสำหรับคุณ (${l2.acc}% เทียบกับ ${l1.acc}%)`, `Two-character words are harder for you than single characters (${l2.acc}% vs ${l1.acc}%)`)]);
+    if (l1 && l2 && l1.n >= FEW && l2.n >= FEW && Math.abs(l1.acc - l2.acc) >= 5) out.push(['cards', l1.acc < l2.acc ? L(`คำตัวเดียวยากกว่าคำ 2 ตัวสำหรับคุณ (${l1.acc}% เทียบกับ ${l2.acc}%) เพราะไม่มีตัวข้างเคียงช่วยเดา`, `Single characters are harder for you than two-character words (${l1.acc}% vs ${l2.acc}%) — no neighbour to lean on`) : L(`คำ 2 ตัวยากกว่าคำตัวเดียวสำหรับคุณ (${l2.acc}% เทียบกับ ${l1.acc}%)`, `Two-character words are harder for you than single characters (${l2.acc}% vs ${l1.acc}%)`)]);
     const first = this.agg(src.filter(a => a.first)), rev = this.agg(src.filter(a => !a.first && a.box >= 2));
-    if (first.n >= 15 && rev.n >= 15) out.push(['mastered', L(`คำที่จำแม่นแล้ว เมื่อกลับมาเจออีกครั้งคุณยังตอบถูก <b>${rev.acc}%</b> (เจอครั้งแรกตอบถูก ${first.acc}%)`, `Words you had mastered still come back right <b>${rev.acc}%</b> of the time (first sight: ${first.acc}%)`)]);
+    if (first.n >= FEW && rev.n >= FEW) out.push(['mastered', L(`คำที่จำแม่นแล้ว เมื่อกลับมาเจออีกครั้งคุณยังตอบถูก <b>${rev.acc}%</b> (เจอครั้งแรกตอบถูก ${first.acc}%)`, `Words you had mastered still come back right <b>${rev.acc}%</b> of the time (first sight: ${first.acc}%)`)]);
     // pace over the chosen period (7 days or more; "ทั้งหมด" uses the last 30 days). Reviews due tomorrow live in the Memory tab.
     const lv = c.d.last && c.d.last.lvl, W = c.R >= 7 ? c.R : c.R ? 0 : 30;
     if (W && lv && levelWords(lv).length) {
       const tl = Stats.timeline([Date.now() - W * DAY, Date.now()]), gain = tl[1][lv] - tl[0][lv], left = levelWords(lv).length - tl[1][lv];
-      if (gain > 0 && left > 0) out.push(['line', L(`${W} วันที่ผ่านมาคุณผ่านคำ HSK ${lv} เพิ่ม ${gain} คำ ถ้ารักษาจังหวะนี้จะจบระดับในอีกราว <b>${Math.ceil(left / (gain / W))} วัน</b>`, `You cleared ${gain} more HSK ${lv} words in the last ${W} days — at this pace the level is done in about <b>${Math.ceil(left / (gain / W))} days</b>`)]);
+      if (gain >= 20 && left > 0 && left / (gain / W) <= 365) out.push(['line', L(`${W} วันที่ผ่านมาคุณผ่านคำ ${lvlName(lv)} เพิ่ม ${gain} คำ ถ้ารักษาจังหวะนี้จะจบระดับในอีกราว <b>${fmtNum(Math.ceil(left / (gain / W)))} วัน</b>`, `You cleared ${gain} more ${lvlName(lv)} words in the last ${W} days — at this pace the level is done in about <b>${Math.ceil(left / (gain / W))} days</b>`)]);
     }
     return out.slice(0, 5);
   },
@@ -503,10 +517,10 @@ const StatsView = {
         const played = Object.keys(ps).filter(k => k.startsWith(l + '-')).length;
         const meta = R
           ? `<span>+${fmtNum(gain)} ${L('คำ', 'words')}</span><span>${ic('mastered')}${L('จำแม่นเพิ่ม', 'newly mastered')} ${fmtNum(mastN(l))}</span><span>${L('เล่น', 'played')} ${played} ${L('ด่าน', 'stages')}</span>`
-          : `<span>${starsHTML(1, 12, 1)}${s.stars}/${s.maxStars}</span><span>${ic('mastered')}${L('จำแม่น', 'mastered')} ${fmtNum(s.mastered)}</span><span>${L('ผ่าน', 'cleared')} ${s.cleared}/${s.stages}</span>`;
-        return `<div class="lp ${open ? 'open' : ''}" style="--c:${lvlColor(l)}"><button class="lp-top" data-openlv="${l}"><div class="lp-h"><b>HSK ${l}</b><span>${fmtNum(s.known)} / ${fmtNum(s.words)}<em>${s.pct}%</em></span>${ic('chev-d')}</div><span class="bar${R ? ' pre' : ''}"><i data-w="${s.pct}%" style="--pre:${preW}%"></i></span>
-          <div class="lp-m">${meta}${gain > 0 && left > 0 ? `<span>${L('จบในราว', 'done in ~')} ${Math.ceil(left / (gain / pd))} ${L('วัน', 'days')}</span>` : ''}</div></button>${open ? `<div class="sg">${grid}</div>` : ''}</div>`;
-      }).join('') + `<div class="lp off"><div class="lp-h"><b>HSK 7–9</b><span><em>${L('ยังไม่มีคำศัพท์', 'no vocabulary yet')}</em></span></div></div>`);
+          : `<span>${starsHTML(1, 12, 1)}${s.stars}/${s.maxStars}</span><span>${ic('mastered')}${L('จำแม่น', 'mastered')} ${fmtNum(s.mastered)}</span>${s.due ? `<span>${ic('repeat')}${L('ถึงเวลาทวน', 'due again')} ${fmtNum(s.due)}</span>` : ''}<span>${L('ผ่าน', 'cleared')} ${s.cleared}/${s.stages}</span>`;
+        return `<div class="lp ${open ? 'open' : ''}" style="--c:${lvlColor(l)}"><button class="lp-top" data-openlv="${l}"><div class="lp-h"><b>${lvlName(l)}</b><span>${fmtNum(s.known)} / ${fmtNum(s.words)}<em>${s.pct}%</em></span>${ic('chev-d')}</div><span class="bar${R ? ' pre' : ''}"><i data-w="${s.pct}%" style="--pre:${preW}%"></i></span>
+          <div class="lp-m">${meta}${gain > 0 && left > 0 ? `<span>${this.pace(gain, left, pd)}</span>` : ''}</div></button>${open ? `<div class="sg">${grid}</div>` : ''}</div>`;
+      }).join(''));
     // accuracy by level
     const by = {}; c.inR.forEach(a => (by[a.w.lvl] = by[a.w.lvl] || []).push(a));
     h += this.card(L('ความแม่นยำแยกตามระดับ', 'Accuracy by level'), c.rangeName, this.breakdown(Object.entries(by).map(([k, x]) => [lvlName(k === 'C' ? 'C' : +k), x, lvlColor(k === 'C' ? 'C' : +k)])));
@@ -525,14 +539,14 @@ const StatsView = {
     const words = (i, l) => Math.max(0, tl[i + 1][l] - tl[i][l]), gain = (i, l) => words(i, l) / size(l) * 100;      // what a month added to a level: words, and their share of the level
     const pf = v => (v >= 10 || !v ? Math.round(v) : Math.round(v * 10) / 10) + '%';
     // legend: where each level stands today; tap one to hide it
-    $('#stPleg').innerHTML = lv.map(l => `<button class="${this.hidden.has(l) ? 'off' : ''}" data-lv="${l}" style="--c:${lvlColor(l)}"><i></i>HSK ${l} <b>${Math.round(fin[l] / size(l) * 100)}%</b></button>`).join('');
+    $('#stPleg').innerHTML = lv.map(l => `<button class="${this.hidden.has(l) ? 'off' : ''}" data-lv="${l}" style="--c:${lvlColor(l)}"><i></i>${lvlName(l)} <b>${Math.round(fin[l] / size(l) * 100)}%</b></button>`).join('');
     const cap = L(`${c.rangeName} · % ของระดับที่ผ่านเพิ่มในแต่ละ${c.unit}`, `${c.rangeName} · % of each level newly cleared per ${c.unit}`);
     if (!lv.length) { $('#stPcap').textContent = cap; el.innerHTML = `<div class="empty" style="padding:30px 10px">${L('เล่นด่านในหน้าเรียนสักรอบ แล้วกราฟจะเริ่มขึ้นที่นี่', 'Play a stage and this chart starts to grow')}</div>`; return; }
     // the axis follows the data (a month that added 14% is not flattened against 100%), in five even steps
     const peak = Math.max(0, ...vis.flatMap(l => bk.map((_, i) => gain(i, l)))), top = [5, 10, 20, 50, 100].find(x => peak <= x) || 100, ticks = [0, .2, .4, .6, .8, 1];
     const k = Math.max(1, vis.length), step = Math.max(68, k * 11 + (k - 1) * 3 + 24);      // both views share the month width, so switching keeps every month in place
     // pointing at / tapping a point or a column names just that level and its share: "HSK 2 · 24%"
-    const ser = vis.map(l => ({ color: lvlColor(l), name: `HSK ${l}`, values: bk.map((_, i) => gain(i, l)), notes: bk.map((_, i) => pf(gain(i, l))) }));
+    const ser = vis.map(l => ({ color: lvlColor(l), name: lvlName(l), values: bk.map((_, i) => gain(i, l)), notes: bk.map((_, i) => pf(gain(i, l))) }));
     if (this.pmode === 'line') Charts.lines(el, bk, ser, { h: 240, max: top, suffix: '%', dots: true, minStep: step, ticks, pick: true });
     else Charts.grouped(el, bk, ser, { h: 240, max: top, suffix: '%', minStep: step, ticks });
     $('#stPcap').innerHTML = esc(cap) + (el.querySelector('.ch-scroll[tabindex]') ? `<span class="ch-hint">${L('เลื่อนซ้าย–ขวาเพื่อดูช่วงอื่น', 'scroll sideways for the rest')}</span>` : '');
@@ -541,7 +555,8 @@ const StatsView = {
   breakdown(rows) {
     rows = rows.map(([name, list, color]) => ({ name, color, ...this.agg(list) })).filter(r => r.n > 0);
     if (!rows.length) return `<div class="empty" style="padding:16px">${L('ยังไม่มีคำตอบในช่วงนี้', 'No answers in this period yet')}</div>`;
-    return `<div class="brk"><div class="brk-h"><span></span><span>${L('ตอบ', 'answers')}</span><span>${L('แม่นยำ', 'accuracy')}</span><span>${L('เวลา', 'time')}</span></div>${rows.map(r => `<div class="brk-r" ${r.color ? `style="--c:${r.color}"` : ''}><b>${esc(r.name)}</b><span class="tn">${fmtNum(r.n)}</span><span class="brk-b"><span class="bar"><i data-w="${r.acc}%"></i></span><em>${r.acc}%</em></span><span class="tn">${r.ms ? secs(r.ms) : '—'}</span></div>`).join('')}</div>`;
+    const few = rows.some(r => r.n < FEW);
+    return `<div class="brk"><div class="brk-h"><span></span><span>${L('ตอบ', 'answers')}</span><span>${L('แม่นยำ', 'accuracy')}</span><span>${L('เวลา', 'time')}</span></div>${rows.map(r => `<div class="brk-r${r.n < FEW ? ' few' : ''}" ${r.color ? `style="--c:${r.color}"` : ''}><b>${esc(r.name)}</b><span class="tn">${fmtNum(r.n)}</span><span class="brk-b"><span class="bar"><i data-w="${r.acc}%"></i></span><em>${r.acc}%</em></span><span class="tn">${r.ms ? secs(r.ms) : '—'}</span></div>`).join('')}</div>${few ? `<p class="brk-few">${L(`สีจาง = ตอบไม่ถึง ${FEW} ครั้ง ข้อมูลยังน้อย ตัวเลขยังเปลี่ยนได้มาก`, `faded = fewer than ${FEW} answers: too little data, expect it to move`)}</p>` : ''}`;
   },
 
   /* ----- 3 · memory ----- */
@@ -550,21 +565,21 @@ const StatsView = {
     const ws = c.d.ws, R = c.R, played = new Set(c.inR.map(a => a.id)), box = [0, 0, 0, 0, 0, 0];
     const hsk = WORDS.filter(w => w.lvl !== 'C'), pool = R ? hsk.filter(w => played.has(w.id)) : hsk;
     pool.forEach(w => { const x = ws[w.id]; if (x && x.s) box[clamp(x.b || 0, 0, 5)]++; });
-    const mem = { mastered: 0, learning: 0, review: 0, new: 0 }; pool.forEach(w => { mem[Stats.status(w.id)]++; });
+    const kind = id => { const s = Stats.status(id); return s === 'mastered' && Stats.overdue(id) ? 'due' : s; }, kname = k => k === 'due' ? L('ถึงเวลาทวน', 'Due again') : STATUS_NAME[k];
+    const mem = { mastered: 0, due: 0, learning: 0, review: 0, new: 0 }; pool.forEach(w => { mem[kind(w.id)]++; });
     const when = R === 1 ? L('วันนี้', 'today') : L(`ใน ${R} วันล่าสุด`, `in the last ${R} days`);
     const of = R ? L(`จาก ${fmtNum(pool.length)} คำที่เล่น${when}`, `of the ${fmtNum(pool.length)} words played ${when}`) : '';
     let h = `<div class="kpis">
       <div class="stat" style="--c:var(--good)"><span class="k">${ic('mastered')}${L('จำแม่นแล้ว', 'Mastered')}</span><b class="v"><span data-count="${mem.mastered}">0</span></b><span class="s">${R ? of : `${pct(mem.mastered, hsk.length)}% ${L('ของคลัง', 'of the bank')}`}</span></div>
-      <div class="stat" style="--c:var(--gold)"><span class="k">${ic('learn')}${L('กำลังเรียน', 'Learning')}</span><b class="v"><span data-count="${mem.learning}">0</span></b><span class="s">${R ? of : L('ตอบถูกแล้ว 1 ครั้ง', 'right once so far')}</span></div>
+      <div class="stat" style="--c:var(--gold)"><span class="k">${ic('learn')}${L('กำลังเรียน', 'Learning')}</span><b class="v"><span data-count="${mem.learning}">0</span></b><span class="s">${R ? of : L(`ตอบถูกแล้ว 1 วัน · ยังไม่เคยเล่น ${fmtNum(mem.new)}`, `right on one day so far · ${fmtNum(mem.new)} never played`)}</span></div>
       <div class="stat" style="--c:var(--bad)"><span class="k">${ic('repeat')}${L('ต้องทวน', 'To relearn')}</span><b class="v"><span data-count="${mem.review}">0</span></b><span class="s">${R ? of : L('ตอบผิดครั้งล่าสุด', 'missed last time')}</span></div>
-      ${R ? `<div class="stat"><span class="k">${ic('cards')}${L('คำที่เล่น', 'Words played')}</span><b class="v"><span data-count="${pool.length}">0</span></b><span class="s">${c.rangeName} · ${L('ใหม่', 'new')} ${fmtNum(c.cur.fresh)}</span></div>`
-          : `<div class="stat"><span class="k">${ic('cards')}${L('ยังไม่เคยเจอ', 'Not met yet')}</span><b class="v"><span data-count="${mem.new}">0</span></b><span class="s">${L('จาก', 'of')} ${fmtNum(hsk.length)} ${L('คำ', 'words')}</span></div>`}</div><div class="st-grid">`;
-    h += this.card(L('คำอยู่ในช่วงทบทวนไหน', 'Where your words sit'), R ? L(`คำที่เล่น${when} · ตอนนี้อยู่ช่วงไหน`, `words played ${when} · where they sit now`) : L('ตอบถูกหนึ่งครั้งคำจะขยับไปช่วงที่ห่างขึ้น ตอบผิดจะกลับมาเริ่มใหม่', 'each right answer moves a word to a longer interval; a miss sends it back'), '<div class="chart" id="cBox"></div>');
+      <div class="stat" style="--c:var(--good)"><span class="k">${ic('clock')}${L('ถึงเวลาทวน', 'Due again')}</span><b class="v"><span data-count="${mem.due}">0</span></b><span class="s">${L('เคยจำแม่น แต่ครบกำหนดทวนแล้ว', 'mastered before, interval now over')}</span></div></div><div class="st-grid">`;
+    h += this.card(L('คำอยู่ในช่วงทบทวนไหน', 'Where your words sit'), R ? L(`คำที่เล่น${when} · ตอนนี้อยู่ช่วงไหน`, `words played ${when} · where they sit now`) : L('ตอบถูกคำจะขยับไปช่วงที่ห่างขึ้น (วันละไม่เกิน 1 ขั้น) ตอบผิดจะกลับมาเริ่มใหม่', 'a right answer moves a word to a longer interval, one step a day at most; a miss sends it back'), '<div class="chart" id="cBox"></div>');
     const dueCap = { 1: L('24 ชั่วโมงข้างหน้า', 'next 24 hours'), 7: L('7 วันข้างหน้า', 'next 7 days'), 30: L('30 วันข้างหน้า', 'next 30 days'), 90: L('13 สัปดาห์ข้างหน้า', 'next 13 weeks'), 0: L('12 เดือนข้างหน้า', 'next 12 months') }[R];
     h += this.card(L('คำที่จะถึงรอบทบทวน', 'Reviews coming up'), `${dueCap}${R ? L(` · เฉพาะคำที่เล่น${when}`, ` · words played ${when}`) : ''} · ${L('แท่งแรกรวมคำที่เลยกำหนดแล้ว', 'the first bar includes overdue words')}`, '<div class="chart" id="cDue"></div>');
     const rev = c.inR.filter(a => !a.first), by = [1, 2, 3, 4, 5].map(b => [BOX_NAME[b], rev.filter(a => a.box === b)]);
     h += this.card(L('จำได้จริงแค่ไหนเมื่อกลับมาเจอ', 'How well it sticks'), L(`${c.rangeName} · ความแม่นยำตอนทบทวน แยกตามช่วงที่คำนั้นอยู่ก่อนตอบ`, `${c.rangeName} · accuracy on review, by the interval the word was in beforehand`), this.breakdown([[L('เจอครั้งแรก', 'First sight'), c.inR.filter(a => a.first)], [L('หลังตอบผิด', 'After a miss'), rev.filter(a => a.box === 0)], ...by]));
-    h += this.card(L('ความจำแยกตามระดับ', 'Memory by level'), R ? L(`คำที่เล่น${when}`, `words played ${when}`) : '', LEVELS.filter(l => levelWords(l).length && (!R || pool.some(w => w.lvl === l))).map(l => { const m = { mastered: 0, learning: 0, review: 0, new: 0 }; (R ? pool.filter(w => w.lvl === l) : levelWords(l)).forEach(w => { m[Stats.status(w.id)]++; }); return `<div class="lp" style="--c:${lvlColor(l)}"><div class="lp-h"><b>HSK ${l}</b><span>${m.mastered}<em>${L('จำแม่น', 'mastered')}</em></span></div><div class="mem">${['mastered', 'learning', 'review', 'new'].map(k => m[k] ? `<i class="c-${k}" style="flex:0 1 0" data-flex="${m[k]}" data-tip="${STATUS_NAME[k]} ${m[k]}"></i>` : '').join('')}</div></div>`; }).join('') + `<div class="legend"><span><i class="c-mastered"></i>${STATUS_NAME.mastered}</span><span><i class="c-learning"></i>${STATUS_NAME.learning}</span><span><i class="c-review"></i>${STATUS_NAME.review}</span><span><i class="c-new"></i>${STATUS_NAME.new}</span></div>`);
+    h += this.card(L('ความจำแยกตามระดับ', 'Memory by level'), R ? L(`คำที่เล่น${when}`, `words played ${when}`) : '', LEVELS.filter(l => levelWords(l).length && (!R || pool.some(w => w.lvl === l))).map(l => { const m = { mastered: 0, due: 0, learning: 0, review: 0, new: 0 }; (R ? pool.filter(w => w.lvl === l) : levelWords(l)).forEach(w => { m[kind(w.id)]++; }); return `<div class="lp" style="--c:${lvlColor(l)}"><div class="lp-h"><b>${lvlName(l)}</b><span>${m.mastered}<em>${L('จำแม่น', 'mastered')}</em></span></div><div class="mem">${['mastered', 'due', 'learning', 'review', 'new'].map(k => m[k] ? `<i class="c-${k}" style="flex:0 1 0" data-flex="${m[k]}" data-tip="${kname(k)} ${m[k]}"></i>` : '').join('')}</div></div>`; }).join('') + `<div class="legend"><span><i class="c-mastered"></i>${STATUS_NAME.mastered}</span><span><i class="c-due"></i>${kname('due')}</span><span><i class="c-learning"></i>${STATUS_NAME.learning}</span><span><i class="c-review"></i>${STATUS_NAME.review}</span><span><i class="c-new"></i>${STATUS_NAME.new}</span></div>`);
     this._box = box; this._played = R ? played : null;
     return h + '</div>';
   },
@@ -577,7 +592,7 @@ const StatsView = {
       const t = c.d.review.includes(id) || !(w.b >= 1) ? now : Math.max(now, Stats.dueAt(w)), i = ah.findIndex(b => t >= b.from && t < b.to);
       if (i >= 0) due[i]++; else if (t < ah[0].to) due[0]++;
     });
-    Charts.bars($('#cDue'), ah.map((b, i) => ({ label: b.label, v: due[i], tip: `${b.full} · ${due[i]} ${L('คำ', 'words')}` })), { h: 170, color: 'var(--gold)', minStep: 17 });
+    Charts.bars($('#cDue'), ah.map((b, i) => ({ label: b.label, v: due[i], tip: `${b.full} · ${due[i]} ${L('คำ', 'words')}` })), { h: 170, color: 'var(--gold)', minStep: 17, start: true });
   },
 
   /* ----- 4 · words ----- */
@@ -592,7 +607,7 @@ const StatsView = {
     h += this.card(L('คำที่พลาดบ่อยที่สุด', 'Most-missed words'), L(`${c.rangeName} · แตะแถวเพื่อเปิดดูคำนั้น`, `${c.rangeName} · tap a row to open the word`), c.hard.length ? `<div class="wt"><div class="wt-h"><span>${L('คำ', 'word')}</span><span>${L('ผิด/เจอ', 'missed/seen')}</span><span>${L('แม่นยำ', 'accuracy')}</span><span>${L('ล่าสุด', 'last')}</span></div>${c.hard.map(p => { const dt = new Date(p.last); return `<button class="wt-r" data-word="${esc(p.w.id)}"><span class="wt-w"><b class="hz">${esc(p.w.zh)}</b><span><small class="pyx">${esc(p.w.py)}</small><small>${esc(meaningText(p.w))}</small></span></span><span class="tn">${p.bad}/${p.n}</span><span class="tn">${pct(p.n - p.bad, p.n)}%</span><span class="tn">${dt.getDate()}/${dt.getMonth() + 1}</span></button>`; }).join('')}</div><button class="btn soft block" id="stHard" style="margin-top:14px">${ic('play')}${L(`ฝึกคำเหล่านี้ (${c.hard.length} คำ)`, `Practise these ${c.hard.length} words`)}</button>` : `<div class="empty" style="padding:16px">${L('ยังไม่มีคำที่ตอบผิด', 'No missed words yet')}</div>`, 'span2');
     h += this.card(L('คำที่ใช้เวลาคิดนานที่สุด', 'Words you think longest about'), L(`${c.rangeName} · เฉลี่ยเวลาของครั้งที่ตอบถูก`, `${c.rangeName} · average time of right answers`), c.slow.length ? `<div class="wchips">${c.slow.map(p => `<button class="wchip" data-word="${esc(p.w.id)}"><span class="hz">${esc(p.w.zh)}</span><small>${secs(p.avg)}</small></button>`).join('')}</div>` : `<div class="empty" style="padding:16px">${L('เล่นอีกสักหน่อย แล้วรายการนี้จะขึ้น', 'Play a little more and this fills in')}</div>`);
     const mast = Object.entries(c.mast).filter(([id, ts]) => ts >= c.since && BY_ID.has(id) && Stats.status(id) === 'mastered').sort((a, b) => b[1] - a[1]).slice(0, 14);
-    h += this.card(L('คำที่เพิ่งจำแม่น', 'Recently mastered'), L(`${c.rangeName} · ตอบถูกติดกันครบ 2 ครั้ง`, `${c.rangeName} · answered right twice in a row`), mast.length ? `<div class="wchips">${mast.map(([id]) => { const w = BY_ID.get(id); return `<button class="wchip ok" data-word="${esc(id)}"><span class="hz">${esc(w.zh)}</span><small class="pyx">${esc(w.py)}</small></button>`; }).join('')}</div>` : `<div class="empty" style="padding:16px">${L('ยังไม่มี', 'None yet')}</div>`);
+    h += this.card(L('คำที่เพิ่งจำแม่น', 'Recently mastered'), L(`${c.rangeName} · ตอบถูกครบ 2 วัน โดยไม่ผิดคั่น`, `${c.rangeName} · right on two different days, no miss in between`), mast.length ? `<div class="wchips">${mast.map(([id]) => { const w = BY_ID.get(id); return `<button class="wchip ok" data-word="${esc(id)}"><span class="hz">${esc(w.zh)}</span><small class="pyx">${esc(w.py)}</small></button>`; }).join('')}</div>` : `<div class="empty" style="padding:16px">${L('ยังไม่มี', 'None yet')}</div>`);
     return h + '</div>';
   },
 
