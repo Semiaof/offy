@@ -518,21 +518,13 @@ window.LimuPack = (function () {
     const files = Array.isArray(manifest.files) ? manifest.files : [];
     const packKey = `${manifest.kind}:${manifest.id}`;
 
-    const blobEntries = [];
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       const start = baseOffset + (f.offset || 0);
       const end = start + (f.size || 0);
-      if (end > blob.size) throw new Error(`ไฟล์สื่อ "${f.path}" ในแพ็กไม่สมบูรณ์`);
-      const buf = await blob.slice(start, end).arrayBuffer();
-      blobEntries.push({ key: `${packKey}::${f.path}`, val: { buf, mime: f.mime || guessMime(f.path) } });
-      if (onProgress) {
-        const pct = 20 + Math.round(((i + 1) / Math.max(1, files.length)) * 55);
-        onProgress(pct, `กำลังเตรียมไฟล์สื่อ (${i + 1}/${files.length})...`);
-      }
+      if (start < baseOffset || end > blob.size) throw new Error(`ไฟล์สื่อ "${f.path}" ในแพ็กไม่สมบูรณ์`);
     }
 
-    if (onProgress) onProgress(82, 'กำลังบันทึกลงหน่วยความจำออฟไลน์...');
     const db = await openDB();
     const prevRec = await runTx(db, ['packs'], 'readonly', tx => {
       const r = tx.objectStore('packs').get(packKey);
@@ -543,6 +535,40 @@ window.LimuPack = (function () {
 
     revokeForPack(packKey);
 
+    // Write media blobs in small batches (~8 MB or 64 files per tx) so large packs like VOL.21 (~78 MB) import safely on iOS/iPadOS Safari
+    const BATCH_BYTES = 8 * 1024 * 1024;
+    const BATCH_COUNT = 64;
+    let batch = [];
+    let batchBytes = 0;
+    const flushBatch = async () => {
+      if (!batch.length) return;
+      const toWrite = batch;
+      batch = [];
+      batchBytes = 0;
+      await runTx(db, ['blobs'], 'readwrite', tx => {
+        const bStore = tx.objectStore('blobs');
+        toWrite.forEach(e => bStore.put(e.val, e.key));
+      });
+    };
+
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const start = baseOffset + (f.offset || 0);
+      const end = start + (f.size || 0);
+      const buf = await blob.slice(start, end).arrayBuffer();
+      batch.push({ key: `${packKey}::${f.path}`, val: { buf, mime: f.mime || guessMime(f.path) } });
+      batchBytes += buf.byteLength;
+      if (batch.length >= BATCH_COUNT || batchBytes >= BATCH_BYTES) {
+        await flushBatch();
+      }
+      if (onProgress) {
+        const pct = 20 + Math.round(((i + 1) / Math.max(1, files.length)) * 72);
+        onProgress(pct, `กำลังบันทึกไฟล์สื่อ (${i + 1}/${files.length})...`);
+      }
+    }
+    await flushBatch();
+
+    if (onProgress) onProgress(95, 'กำลังบันทึกข้อมูลแพ็ก...');
     const record = {
       key: packKey,
       kind: manifest.kind,
@@ -569,8 +595,12 @@ window.LimuPack = (function () {
       const bStore = tx.objectStore('blobs');
       oldPaths.forEach(p => { if (!newPathSet.has(p)) bStore.delete(`${packKey}::${p}`); });
       pStore.put(record);
-      blobEntries.forEach(e => bStore.put(e.val, e.key));
     });
+
+    // Importing the real VOL.21 pack (course:hsk4b) supersedes the obsolete lesson-11 prototype (course:hsk4b1)
+    if (manifest.kind === 'course' && manifest.id === 'hsk4b') {
+      remove('course', 'hsk4b1').catch(() => {});
+    }
 
     if (manifest.kind === 'vault' && manifest.id === 'books') _vaultUpdated = true;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
@@ -1301,6 +1331,11 @@ create policy "limu_packs_rw" on storage.objects
     }
     if (window.OFFY_EXAM_API && typeof window.OFFY_EXAM_API.refresh === 'function') await window.OFFY_EXAM_API.refresh();
     if (window.OFFY_COURSE_API && typeof window.OFFY_COURSE_API.refresh === 'function') await window.OFFY_COURSE_API.refresh();
+    if (typeof Library !== 'undefined') {
+      Library.packs = null;
+      const lv = document.getElementById('v-library');
+      if (lv && lv.classList.contains('active') && typeof Library.show === 'function') Library.show();
+    }
     await renderSettingsHub();
   }
 
@@ -1478,12 +1513,12 @@ create policy "limu_packs_rw" on storage.objects
     cList.forEach(c => {
       const st = storedMap.get(`course:${c.key}`);
       if (c.old) {   // an old prototype pack: never offered; if one was received, say so (it can be deleted)
-        if (st) items.push({ kind: 'course', id: c.key, title: `${c.zh} · ต้นแบบเก่า`, sub: 'ไฟล์ทดลองเก่า มีแค่บท 11 — เล่มจริงคือ "新HSK教程 4下 · HSK 4下" ลบอันนี้ได้เลย', source: 'idb', bytes: st.totalBytes || 0, href: '', old: true });
+        if (st) items.push({ kind: 'course', id: c.key, title: `${c.zh} · ต้นแบบเก่า`, sub: 'ไฟล์ทดลองเก่า มีแค่บท 11 (ไม่ขึ้นเป็น VOL. 21 แล้ว) — ลบอันนี้ แล้วส่ง/นำเข้า "新HSK教程 4下 · VOL. 21 (HSK 4下)" แทน', source: 'idb', bytes: st.totalBytes || 0, href: '', old: true });
         return;
       }
       if (st || c.ready) {
         items.push({
-          kind: 'course', id: c.key, title: `${c.zh} · ${c.title}`,
+          kind: 'course', id: c.key, title: `${c.zh} · ${c.shareTitle || c.title}`,
           sub: `${c.shareNote ? c.shareNote + ' · ' : ''}${c.sub} · ${c.audio}`, source: st ? 'idb' : 'local',
           bytes: st ? st.totalBytes : 0, href: c.href || `#/book/course/${c.lv}`
         });
@@ -1887,7 +1922,7 @@ create policy "limu_packs_rw" on storage.objects
 
         <div class="pk-sec">
           <div class="pk-sec-h">
-            <b>${icH('books')} หนังสือเรียน HSK (VOL. 15 · 新HSK教程)</b>
+            <b>${icH('books')} หนังสือเรียน & ตำราเสริม (VOL. 15 · 19 · 20 · 21)</b>
             <span>${courseItems.filter(x => !x.old).length} เล่มพร้อมส่ง</span>
           </div>
           ${courseItems.length

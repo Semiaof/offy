@@ -17,7 +17,7 @@
     { key: 'hsk2',  lv: '2',  title: 'HSK 2',  sub: '15 บท',  zh: '新HSK教程 2',  en: 'New HSK Course 2',  color: '#c98212', lessons: 15, audio: 'ครบ 15 บท (ในเครื่อง)', src: null },
     { key: 'hsk3',  lv: '3',  title: 'HSK 3',  sub: '18 บท',  zh: '新HSK教程 3',  en: 'New HSK Course 3',  color: '#e6511e', lessons: 18, audio: 'ครบ 18 บท · 144 ไฟล์',  src: 'data/course/hsk3.js?v=2.0.0' },
     { key: 'hsk4a', lv: '4a', title: 'HSK 4上', sub: '10 บท',  zh: '新HSK教程 4上', en: 'New HSK Course 4A', color: '#1f5fa8', lessons: 10, audio: 'ครบ บท 1–10 · 80 ไฟล์', src: null },
-    { key: 'hsk4b', lv: '4b', shareNote: 'ไฟล์นี้เปิดได้ทั้ง VOL. 15 (แท็บ 4下) และ VOL. 21', title: 'HSK 4下', sub: '10 บท',  zh: '新HSK教程 4下', en: 'New HSK Course 4B', color: '#23804e', lessons: 10, audio: 'ครบ บท 11–20 · 80 ไฟล์', src: 'data/course/hsk4b.js?v=1.5.0', whole: true },
+    { key: 'hsk4b', lv: '4b', shareTitle: 'VOL. 21 (HSK 4下)', shareNote: 'ไฟล์นี้เปิดได้ทั้ง VOL. 15 (แท็บ 4下) และ VOL. 21', title: 'HSK 4下', sub: '10 บท',  zh: '新HSK教程 4下', en: 'New HSK Course 4B', color: '#23804e', lessons: 10, audio: 'ครบ บท 11–20 · 80 ไฟล์', src: 'data/course/hsk4b.js?v=1.5.0', whole: true },
     // ext: shares the course pack system but has its own book (VOL. 19, js/hzread.js), so it gets no tab here
     { key: 'hzread1', lv: 'hz1', ext: true, title: 'VOL. 19', sub: '10 บท', zh: '汉字与阅读（上）', en: 'Chinese Characters & Reading 1', color: '#9b6428', lessons: 10, audio: 'ไม่มีไฟล์เสียง', src: 'data/course/hzread1.js?v=2.3.1', href: '#/book/hzread',
       meta: { titleTh: 'หนังสือเรียน 汉字与阅读 (上)', level: 'HSK 3–4', badge: '汉字与阅读', tags: ['汉字与阅读', 'บท 1'] } },
@@ -130,6 +130,12 @@
     if (packLoading[cat.key]) return packLoading[cat.key];
     packLoading[cat.key] = (async () => {
       try {
+        if (isLocalHost && cat.src) {
+          try {
+            await Fx.script(cat.src);
+            if (packData(cat.key)) return packData(cat.key);
+          } catch (e) { }
+        }
         if (typeof LimuPack !== 'undefined') {
           const idbData = await LimuPack.load('course', cat.key);
           if (idbData) {
@@ -137,10 +143,6 @@
             window.OFFY_COURSE[cat.key] = idbData;
             return idbData;
           }
-        }
-        if (isLocalHost && cat.src) {
-          await Fx.script(cat.src);
-          return packData(cat.key) || null;
         }
         return null;
       } catch (e) {
@@ -157,7 +159,7 @@
     ensurePack,
     refresh: () => refreshImportedCourse(true)
   };
-  refreshImportedCourse(false);
+  refreshImportedCourse(true);
 
   /* shared with the other textbook readers (js/hzread.js): tappable words, the 5-language sheet, reader preferences */
   window.OFFY_COURSE_KIT = {
