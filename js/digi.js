@@ -15,7 +15,7 @@
          1-tap partner-character hopping (学 → 学生 → 生 → 生活 → 活!)
    ===================================================================== */
 const OffyDigi = (() => {
-  const SRC = 'data/tree.js?v=6';
+  const SRC = 'data/tree.js?v=8';
 
   /* Curated non-HSK stacked/reduplicated Hanzi to complete iconic evolution spines */
   const BONUS = {

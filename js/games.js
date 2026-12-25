@@ -251,6 +251,31 @@ const DistractorEngine = (() => {
     }
     return out;
   }
+  /* near-same meanings: a word that shares a meaning piece with the answer in Thai or English is a second right answer,
+     not a trap (官僚 / 官吏). Same rules as near_segs() / near_same() in tools/build_quiz_distractors.py. */
+  const NEAR_STOP = new Set(['กัน', 'ได้รับ', 'ทำให้', 'ไม่', 'ทั้ง', 'ยิ่ง', 'มาก', 'อื่น', 'ใช้', 'บาง', 'นั่น', 'ออกไป', 'อยู่', 'เป็น', 'ให้',
+    'etc', 'how', 'way', 'more', 'used', "one's", 'oneself']);
+  function nearSegs(w) {
+    const out = new Set();
+    for (const lang of ['th', 'en']) {
+      const raw = String((w && w[lang]) || '').toLowerCase().replace(/\([^)]*\)|（[^）]*）|\[[^\]]*\]/g, ' ').replace(/เช่น.*$|\be\.g\..*$/, '');
+      for (let x of raw.split(lang === 'th' ? /[·•,;/、|\n…—]+|หรือ|และ|\s+/ : /[·•,;/、|\n…—]+|\bor\b|\band\b/)) {
+        x = x.replace(/^[ .!?"'\-]+|[ .!?"'\-]+$/g, '');
+        x = lang === 'th' ? x.replace(/^(การ|ความ|อย่าง|ที่|ถูก)(?=.{3})/, '') : x.replace(/^((to|a|an|the|be|very|sb|sth)\s+)+/, '').trim();
+        if (x.length >= 3 && !NEAR_STOP.has(x)) out.add(lang[0] + x);
+      }
+    }
+    return out;
+  }
+  function nearSame(a, b) {
+    if (glossCollides(a, b)) return true;
+    for (const x of a) for (const y of b) {
+      if (x[0] !== 't' || y[0] !== 't') continue;
+      const s = (x.length <= y.length ? x : y).slice(1), l = (x.length <= y.length ? y : x).slice(1);
+      if (s.length >= 5 && s.length / l.length >= 0.8 && (l.startsWith(s) || l.endsWith(s))) return true;
+    }
+    return false;
+  }
   function glossCollides(setA, setB) {
     if (!setA.size || !setB.size) return false;
     for (const g of setA) if (setB.has(g)) return true;
@@ -331,7 +356,7 @@ const DistractorEngine = (() => {
     ensureIdx();
     const out = [], usedZh = new Set([w.zh]);
     const wm = meaningText(w).toLowerCase(), wk = pyExactKey(w);
-    const wGloss = coreGlossSet(w);
+    const wGloss = coreGlossSet(w), wNear = nearSegs(w);
     const seenMeans = new Set([wm]);
     const seenGlosses = new Set(wGloss);
     const rec = getRec(keyOf(w));
@@ -347,6 +372,7 @@ const DistractorEngine = (() => {
       if (sound && wk && pyExactKey(x) === wk) return false;
       const m = meaningText(x).toLowerCase();
       if (!sound && (!m || seenMeans.has(m))) return false;
+      if (!sound && nearSame(wNear, nearSegs(x))) return false;
       if (!sound && strictGloss) {
         const xg = coreGlossSet(x);
         if (glossCollides(seenGlosses, xg)) return false;

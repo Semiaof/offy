@@ -8,7 +8,7 @@
    from cjkvi-ids) + data/tree.js (pinyin, meaning, level, words) — both made by แปล HSK1 5ภาษา/tools/build_*.py.
    ===================================================================== */
 const OffyCompose = (() => {
-  const SRC = 'data/compose.js?v=1', TREE = 'data/tree.js?v=6';
+  const SRC = 'data/compose.js?v=1', TREE = 'data/tree.js?v=8';
   const IDC = /[⿰-⿿㇯]/g;
   const ZONES = ['top', 'left', 'right', 'bottom', 'inside', 'around'];
   const ZN = { top: 'เติมด้านบน', bottom: 'เติมด้านล่าง', left: 'เติมด้านซ้าย', right: 'เติมด้านขวา', inside: 'แทรกกลาง', around: 'ล้อมรอบ' };

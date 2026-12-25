@@ -735,7 +735,7 @@
 <script src="js/core.js?v=8.4.0"></script>
 <script src="js/cloud.js?v=5.5.0"></script>
 <script src="js/play.js?v=5.4.0"></script>
-<script src="js/games.js?v=8.3.1"></script>
+<script src="js/games.js?v=8.4.0"></script>
 <script src="js/room.js?v=1.4.0"></script>
 <script src="js/app.js?v=8.2.0"></script>
 <script src="js/navhide.js?v=1.1.2"></script>
@@ -760,28 +760,28 @@
 <script src="js/enpower.js?v=3.8.4"></script>
 <script src="js/hsk4b.js?v=0.3.1"></script>
 <script src="js/ink.js?v=1.1.2"></script>
-<script src="js/tree.js?v=7.9.1"></script>
-<script src="js/digi.js?v=12.9.1"></script>
-<script src="js/compose.js?v=7.7.0"></script>
+<script src="js/tree.js?v=7.9.2"></script>
+<script src="js/digi.js?v=12.9.2"></script>
+<script src="js/compose.js?v=7.7.1"></script>
 <script src="js/handpad.js?v=7.3.1"></script>
 <script src="js/hanzi.js?v=7.9.1"></script>
 <script src="js/credits.js?v=7.8.0"></script>
-<script src="data/hsk14.js?v=10.6.0"></script>
+<script src="data/hsk14.js?v=10.7.4"></script>
 <script>
 /* data/hsk14.js = HSK 1-4 rows of data/hsk.js (tools/split_hsk.py); HSK 5-9 rows (data/hsk59.js) only when unlocked.
    Dev hosts (this computer, a phone / iPad on the home network, file://) load the full data/hsk.js instead, so a fix
    to it shows at once without re-splitting. Keep this test the same as DEV_HOST in sw.js. */
 (function () {
   var dev = location.protocol === 'file:' || /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$|\.local$/.test(location.hostname);
-  if (dev) document.write('<script src="data/hsk.js?v=10.6.0"><\/script>');
-  else if (typeof Gate === 'undefined' || Gate.open) document.write('<script src="data/hsk59.js?v=10.6.0"><\/script>');
+  if (dev) document.write('<script src="data/hsk.js?v=10.7.4"><\/script>');
+  else if (typeof Gate === 'undefined' || Gate.open) document.write('<script src="data/hsk59.js?v=10.7.4"><\/script>');
 })();
 </script>
 <script src="data/nonhsk.js?v=1.0.0"></script>
 <script src="js/five.js?v=7.5.3"></script>
 <script src="js/fsrs.js?v=1.0.0"></script>
 <script src="js/srs.js?v=1.0.0"></script>
-<script src="data/poly.js?v=1.0.1"></script>
+<script src="data/poly.js?v=1.0.2"></script>
 <script src="js/poly.js?v=1.0.0"></script>
 <script src="js/views.js?v=5.3.0"></script>
 <script src="js/bookwords.js?v=1.0.1"></script>

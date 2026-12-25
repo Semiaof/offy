@@ -362,6 +362,42 @@ def extract_gloss_sets(m_dict):
     return th_core, en_core, keywords
 
 
+NEAR_STOP = {"กัน", "ได้รับ", "ทำให้", "ไม่", "ทั้ง", "ยิ่ง", "มาก", "อื่น", "ใช้", "บาง", "นั่น", "ออกไป", "อยู่", "เป็น", "ให้",
+             "etc", "how", "way", "more", "used", "one's", "oneself"}
+
+
+def near_segs(m_dict):
+    """Meaning pieces of a word, both languages, for near_same(). Same rules as nearSegs() in js/games.js."""
+    out = set()
+    for lang in ("th", "en"):
+        raw = PAREN_RE.sub(" ", str((m_dict or {}).get(lang) or "").lower())
+        raw = re.sub(r"เช่น.*$|\be\.g\..*$", "", raw)
+        for x in re.split(r"[·•,;/、|\n…—]+|หรือ|และ|\s+" if lang == "th" else r"[·•,;/、|\n…—]+|\bor\b|\band\b", raw):
+            x = x.strip(" .!?\"'-")
+            if lang == "th":
+                x = re.sub(r"^(การ|ความ|อย่าง|ที่|ถูก)(?=.{3})", "", x)
+            else:
+                x = re.sub(r"^((to|a|an|the|be|very|sb|sth)\s+)+", "", x).strip()
+            if len(x) >= 3 and x not in NEAR_STOP:
+                out.add(lang[0] + x)
+    return out
+
+
+def near_same(a, b):
+    """True when two words share a meaning piece in Thai or English (อ้อนวอน / อ้อนวอนขอ counts as shared):
+    such a word is a second right answer in a choose-the-meaning question, not a distractor (官僚 / 官吏)."""
+    if a & b:
+        return True
+    for x in a:
+        for y in b:
+            if x[0] != "t" or y[0] != "t":
+                continue
+            s, l = (x[1:], y[1:]) if len(x) <= len(y) else (y[1:], x[1:])
+            if len(s) >= 5 and len(s) / len(l) >= 0.8 and (l.startswith(s) or l.endswith(s)):
+                return True
+    return False
+
+
 def load_js_json(path, var_pattern):
     s = open(path, encoding="utf-8").read()
     m = re.search(var_pattern, s)
@@ -559,6 +595,7 @@ def main():
             "syls": syls,
             "exact_py": exact_py,
             "plain_py": plain_py,
+            "near": near_segs(w.get("m") or {}),
             "th_core": th_core,
             "en_core": en_core,
             "kw": kw_set,
@@ -962,6 +999,8 @@ def main():
             if ozh in chosen_zh:
                 return False
             om = w_meta[zh_to_idx[ozh]]
+            if near_same(m["near"], om["near"]):
+                return False
             if om["th_core"] and chosen_th:
                 if om["th_core"] & chosen_th:
                     return False
