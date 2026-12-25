@@ -58,7 +58,7 @@
       + `<small>${fmtNum(n)}</small><svg class="ic chev" aria-hidden="true"><use href="#i-chev-d"/></svg>`;
     $('#qLv').classList.toggle('is-set', isSet(k)); $('#qLvMini').title = LN(k);
     $('#qLvMini').innerHTML = pill(k);
-    $('#qFive').classList.toggle('on', !!Dict.st._five); $('#qFiveN').textContent = FIVE.count;
+    $('#qFive').classList.toggle('on', !!Dict.st._five); $('#qFiveN').textContent = fmtNum(FIVE.count);
     const nf = [Dict.st._five, Dict.st.pos, Dict.st.xf, Dict.st.topic, Dict.st.book, Dict.st.status].filter(Boolean).length;
     $('#qFN').textContent = nf || '';
   }
